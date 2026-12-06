@@ -36,7 +36,7 @@ func Build(step int, c StepContext) string {
 ---
 %s
 ---
-文档必须包含：背景、目标、范围（做/不做）、验收点、涉及服务、风险与依赖。不要改动任何代码。`, c.DocsDir, c.Description)
+文档必须包含：背景、目标、范围（做/不做）、验收点、涉及服务、风险与依赖。若原始描述为空，则基于需求名称与涉及服务起草，并在文末列出需要用户在后续问答中确认的问题。不要改动任何代码。`, c.DocsDir, c.Description)
 	case constant.StepParse:
 		return header + fmt.Sprintf(`
 任务：扫描 %s 与 %s 下的 .pdf、.xlsx、.png、.jpg 文件并解析：

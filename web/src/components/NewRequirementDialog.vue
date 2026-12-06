@@ -12,23 +12,25 @@ const emit = defineEmits<{
   (e: 'submit', payload: CreatePayload): void
 }>()
 
-const form = reactive<CreatePayload>({
+const form = reactive({
   name: '',
-  description: '',
   category: 'feature',
-  slug: '',
-  repo_group_url: '',
 })
-
+const servicesText = ref('')
 const localError = ref('')
 
 function submit() {
-  if (!form.name.trim()) {
+  const name = form.name.trim()
+  if (!name) {
     localError.value = '请填写需求名称'
     return
   }
+  const services = servicesText.value
+    .split(/[\s,，、]+/)
+    .map((s) => s.trim())
+    .filter(Boolean)
   localError.value = ''
-  emit('submit', { ...form })
+  emit('submit', { name, category: form.category, services })
 }
 </script>
 
@@ -37,36 +39,33 @@ function submit() {
     <div class="modal">
       <h2>新建需求</h2>
       <p class="modal-sub">
-        需求会创建独立工作区，并从 master 切出分支。服务清单在下一步确认，系统会给出候选与证据。
+        系统会自动生成分支短名与 <code>feature/zjx_*</code> / <code>fix/zjx_*</code> 分支，
+        并按服务名搜索仓库地址。
       </p>
 
       <div class="field">
         <label>需求名称</label>
-        <input v-model="form.name" placeholder="例如：优惠券支持叠加使用" />
+        <input v-model="form.name" placeholder="例如：优惠券支持叠加使用" @keydown.enter="submit" />
       </div>
 
       <div class="field">
-        <label>需求描述</label>
-        <textarea v-model="form.description" rows="5" placeholder="背景、目标、验收点、涉及接口…"></textarea>
-      </div>
-
-      <div class="field-row">
-        <div class="field">
-          <label>类型</label>
-          <select v-model="form.category">
-            <option value="feature">新功能（feature/zjx_xxx）</option>
-            <option value="fix">修复（fix/zjx_xxx）</option>
-          </select>
-        </div>
-        <div class="field">
-          <label>分支短名（可选）</label>
-          <input v-model="form.slug" placeholder="默认按需求名生成" />
-        </div>
+        <label>类型</label>
+        <select v-model="form.category">
+          <option value="feature">新功能（feature/zjx_xxx）</option>
+          <option value="fix">修复（fix/zjx_xxx）</option>
+        </select>
       </div>
 
       <div class="field">
-        <label>仓库组地址（可选）</label>
-        <input v-model="form.repo_group_url" placeholder="https://git.huya.info/projecta" />
+        <label>服务列表</label>
+        <textarea
+          v-model="servicesText"
+          rows="3"
+          placeholder="acommunity_store_svr, coupon_svr"
+        ></textarea>
+        <div class="field-hint">
+          用逗号、空格或换行分隔。系统先查配置目录，再按 <code>service_search_groups</code> 搜索仓库；找不到会在第一步提示。
+        </div>
       </div>
 
       <p v-if="localError || props.error" class="error-text">{{ localError || props.error }}</p>
@@ -74,7 +73,7 @@ function submit() {
       <div class="modal-actions">
         <button class="btn ghost" @click="emit('close')">取消</button>
         <button class="btn primary" :disabled="busy" @click="submit">
-          {{ busy ? '创建中…' : '创建并选择服务' }}
+          {{ busy ? '创建中…' : '创建需求' }}
         </button>
       </div>
     </div>

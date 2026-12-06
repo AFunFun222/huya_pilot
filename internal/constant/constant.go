@@ -117,4 +117,11 @@ const (
 	ToolInputMaxRunes   = 800
 	SummaryMaxRunes     = 400
 	ProcessKillWaitSec  = 5
+	SlugGenTimeoutSec   = 10
+	ServiceSearchSec    = 8
+	GitLabSearchSec     = 8
+	LocalSearchMaxDepth = 5
+	GitLabRespLimit     = 4 << 20
+	SlugMaxLen          = 40
+	DefaultGitLabAPIURL = "https://git.huya.info/api/v4"
 )

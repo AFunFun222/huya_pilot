@@ -34,13 +34,26 @@ func (e *Engine) runBranch(ctx context.Context, req *model.Requirement, st *mode
 	lines := make([]string, 0, len(repos))
 	for _, repo := range repos {
 		local := filepath.Join(req.WorkspacePath, repo.ServiceName)
+		if repo.CloneURL == "" && e.git.Exists(local) {
+			if url, err := e.git.RemoteURL(ctx, local); err == nil {
+				repo.CloneURL = url
+			}
+		}
+		if repo.CloneURL == "" {
+			url, err := e.resolveCloneURL(ctx, repo.ServiceName)
+			if err != nil {
+				repo.CloneStatus = constant.CloneStatusFailed
+				repo.LocalPath = local
+				_ = e.store.UpdateRepo(ctx, repo)
+				return false, err
+			}
+			repo.CloneURL = url
+			e.addMessage(ctx, req.ID, constant.RoleAssistant, constant.MsgKindText,
+				fmt.Sprintf("服务 %s 仓库：%s", repo.ServiceName, url), constant.StepBranch)
+		}
 		fresh := false
 		if !e.git.Exists(local) {
-			url := repo.CloneURL
-			if url == "" {
-				url = e.cfg.CloneURLByName(repo.ServiceName)
-			}
-			if err := e.git.Clone(ctx, url, local); err != nil {
+			if err := e.git.Clone(ctx, repo.CloneURL, local); err != nil {
 				repo.CloneStatus = constant.CloneStatusFailed
 				repo.LocalPath = local
 				_ = e.store.UpdateRepo(ctx, repo)

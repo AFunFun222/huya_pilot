@@ -85,6 +85,19 @@ func (s *Store) UpdateRepoStatus(ctx context.Context, id int64, cloneStatus, bra
 	return ensureAffected(res, 1)
 }
 
+func (s *Store) FindRepoCloneURL(ctx context.Context, service string) (string, error) {
+	var url string
+	err := s.db.QueryRowContext(ctx,
+		`SELECT clone_url FROM requirement_repos WHERE service_name=? AND clone_url<>'' ORDER BY id DESC LIMIT 1`, service).Scan(&url)
+	if err == sql.ErrNoRows {
+		return "", nil
+	}
+	if err != nil {
+		return "", errs.Newf(errs.CodeInternal, "查询历史服务地址失败: %v", err)
+	}
+	return url, nil
+}
+
 func (s *Store) ServiceCooccurrence(ctx context.Context, reqID int64, selected []string) ([]string, error) {
 	if len(selected) == 0 {
 		return nil, nil

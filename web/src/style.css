@@ -777,6 +777,21 @@ textarea:focus {
   font-weight: 500;
 }
 
+.field-hint {
+  margin-top: 6px;
+  font-size: 11px;
+  line-height: 1.6;
+  color: var(--faint);
+}
+
+.field-hint code,
+.modal-sub code {
+  background: var(--bg-soft);
+  padding: 1px 4px;
+  border-radius: 4px;
+  font-size: 11px;
+}
+
 .field input,
 .field select {
   width: 100%;

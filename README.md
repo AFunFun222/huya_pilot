@@ -73,12 +73,19 @@ test_timeout_minutes: 30
 clone_url_template: git@git.huya.info:projecta/%s.git
 repo_group_url: https://git.huya.info/projecta
 default_test_branch: feature/test
+local_search_roots: [~/goCode, ~/GolandProjects, ~/workspace]
+gitlab_api_url: https://git.huya.info/api/v4
+# gitlab_token: 建议用环境变量 GITLAB_TOKEN 提供，不要写进配置文件
+service_search_groups: [community/server, server/GoServer]
 branch_targets:
   acommunity_store_svr: feature/new-test
 services:
   - name: acommunity_store_svr
     group: community/server
     aliases: [store, 商城]
+  - name: coupon_svr
+    group: server/GoServer
+    aliases: [coupon, 优惠券]
 ```
 
 工作区布局：
@@ -94,12 +101,13 @@ services:
 
 ## 使用流程
 
-1. 新建需求：填写名称、描述、类型（feature/fix）、可选分支短名。
-2. 确认候选服务：系统按「关键词命中 / 已选仓 go.mod 依赖 / 历史共现」给出证据，勾选后保存。
+1. 新建需求：填写名称、类型（feature/fix）、服务名（逗号或空格分隔，如 `acommunity_store_svr, coupon_svr`）。
+2. 系统自动生成分支短名（AI 生成，失败时回退拼音）与 `feature/zjx_*` / `fix/zjx_*` 分支，并登记服务；未知服务会在第一步按 `service_search_groups` 自动搜索仓库地址。
 3. 点击「开始流程」，12 步依次执行；遇到关卡停在对话里等待确认。
 4. 「执行详情」抽屉可看实时事件、工具调用、原始输出与产物；支持单步重跑 / 干净上下文重跑。
-5. 第 5 步是交互式问答：在输入框回答 Agent 追问，问答结束后回复 `tdd` 或 `sdd` 再确认。
-6. 第 12 步在确认框回复 `a` 或 `b` 选择监控方案，生成 Prompt 与 HTML 报告模板。
+5. 第 5 步是交互式问答：在输入框回答 Agent 追问，问答结束后在确认框填 `tdd` 或 `sdd` 再确认。
+6. 第 12 步在确认框填 `a` 或 `b` 选择监控方案，生成 Prompt 与 HTML 报告模板。
+7. 需要补服务时，点右上角「服务」，系统会给出候选与证据。
 
 ## 红线
 

@@ -19,19 +19,23 @@ type Service struct {
 }
 
 type Config struct {
-	Bind               string            `yaml:"bind" json:"bind"`
-	Port               int               `yaml:"port" json:"port"`
-	DataDir            string            `yaml:"data_dir" json:"data_dir"`
-	ClaudeBin          string            `yaml:"claude_bin" json:"claude_bin"`
-	BranchPrefix       string            `yaml:"branch_prefix" json:"branch_prefix"`
-	Concurrency        int               `yaml:"concurrency" json:"concurrency"`
-	StepTimeoutMinutes int               `yaml:"step_timeout_minutes" json:"step_timeout_minutes"`
-	TestTimeoutMinutes int               `yaml:"test_timeout_minutes" json:"test_timeout_minutes"`
-	CloneURLTemplate   string            `yaml:"clone_url_template" json:"clone_url_template"`
-	RepoGroupURL       string            `yaml:"repo_group_url" json:"repo_group_url"`
-	DefaultTestBranch  string            `yaml:"default_test_branch" json:"default_test_branch"`
-	BranchTargets      map[string]string `yaml:"branch_targets" json:"branch_targets"`
-	Services           []Service         `yaml:"services" json:"services"`
+	Bind                string            `yaml:"bind" json:"bind"`
+	Port                int               `yaml:"port" json:"port"`
+	DataDir             string            `yaml:"data_dir" json:"data_dir"`
+	ClaudeBin           string            `yaml:"claude_bin" json:"claude_bin"`
+	BranchPrefix        string            `yaml:"branch_prefix" json:"branch_prefix"`
+	Concurrency         int               `yaml:"concurrency" json:"concurrency"`
+	StepTimeoutMinutes  int               `yaml:"step_timeout_minutes" json:"step_timeout_minutes"`
+	TestTimeoutMinutes  int               `yaml:"test_timeout_minutes" json:"test_timeout_minutes"`
+	CloneURLTemplate    string            `yaml:"clone_url_template" json:"clone_url_template"`
+	RepoGroupURL        string            `yaml:"repo_group_url" json:"repo_group_url"`
+	DefaultTestBranch   string            `yaml:"default_test_branch" json:"default_test_branch"`
+	ServiceSearchGroups []string          `yaml:"service_search_groups" json:"service_search_groups"`
+	LocalSearchRoots    []string          `yaml:"local_search_roots" json:"local_search_roots"`
+	GitLabAPIURL        string            `yaml:"gitlab_api_url" json:"gitlab_api_url"`
+	GitLabToken         string            `yaml:"gitlab_token" json:"-"`
+	BranchTargets       map[string]string `yaml:"branch_targets" json:"branch_targets"`
+	Services            []Service         `yaml:"services" json:"services"`
 }
 
 func Default(dataDir string) *Config {
@@ -47,14 +51,14 @@ func Default(dataDir string) *Config {
 		CloneURLTemplate:   constant.DefaultCloneURLTemplate,
 		RepoGroupURL:       constant.DefaultRepoGroupURL,
 		DefaultTestBranch:  constant.DefaultTestBranch,
+		LocalSearchRoots:   []string{"~/goCode", "~/GolandProjects", "~/workspace"},
+		GitLabAPIURL:       constant.DefaultGitLabAPIURL,
 		BranchTargets: map[string]string{
 			constant.StoreServiceName: constant.DefaultStoreTestBranch,
 		},
 		Services: []Service{
 			{Name: "acommunity_store_svr", Group: "community/server", Aliases: []string{"store", "商城"}},
-			{Name: "coupon_svr", Group: "community/server", Aliases: []string{"coupon", "优惠券"}},
-			{Name: "acommunity_user_svr", Group: "community/server", Aliases: []string{"user", "用户"}},
-			{Name: "acommunity_order_svr", Group: "community/server", Aliases: []string{"order", "订单"}},
+			{Name: "coupon_svr", Group: "server/GoServer", Aliases: []string{"coupon", "优惠券"}},
 		},
 	}
 }
@@ -155,6 +159,25 @@ func (c *Config) normalize() {
 	if _, ok := c.BranchTargets[constant.StoreServiceName]; !ok {
 		c.BranchTargets[constant.StoreServiceName] = constant.DefaultStoreTestBranch
 	}
+	if len(c.ServiceSearchGroups) == 0 {
+		seen := map[string]bool{}
+		for _, svc := range c.Services {
+			if svc.Group == "" || seen[svc.Group] {
+				continue
+			}
+			seen[svc.Group] = true
+			c.ServiceSearchGroups = append(c.ServiceSearchGroups, svc.Group)
+		}
+	}
+	if len(c.LocalSearchRoots) == 0 {
+		c.LocalSearchRoots = []string{"~/goCode", "~/GolandProjects", "~/workspace"}
+	}
+	if c.GitLabAPIURL == "" {
+		c.GitLabAPIURL = constant.DefaultGitLabAPIURL
+	}
+	if c.GitLabToken == "" {
+		c.GitLabToken = os.Getenv("GITLAB_TOKEN")
+	}
 }
 
 func (c *Config) ensureDirs() error {
@@ -219,6 +242,15 @@ func (c *Config) CloneURLByName(name string) string {
 		return c.CloneURL(s)
 	}
 	return fmt.Sprintf(c.CloneURLTemplate, name)
+}
+
+// LookupCloneURL returns a configured URL only for known catalog services.
+func (c *Config) LookupCloneURL(name string) (string, bool) {
+	s, ok := c.ServiceByName(name)
+	if !ok {
+		return "", false
+	}
+	return c.CloneURL(s), true
 }
 
 func (c *Config) TargetBranch(service string) string {

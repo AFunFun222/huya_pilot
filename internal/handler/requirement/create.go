@@ -17,11 +17,12 @@ import (
 )
 
 type CreateReq struct {
-	Name         string `json:"name"`
-	Description  string `json:"description"`
-	Category     string `json:"category"`
-	Slug         string `json:"slug"`
-	RepoGroupURL string `json:"repo_group_url"`
+	Name         string   `json:"name"`
+	Description  string   `json:"description"`
+	Category     string   `json:"category"`
+	Slug         string   `json:"slug"`
+	RepoGroupURL string   `json:"repo_group_url"`
+	Services     []string `json:"services"`
 }
 
 type CreateRsp struct {
@@ -49,12 +50,24 @@ func (h *Create) Before(ctx context.Context) error {
 	if h.req.Category != constant.CategoryFeature && h.req.Category != constant.CategoryFix {
 		return errs.New(errs.CodeInvalidParam, "需求类型必须是 feature 或 fix")
 	}
+	h.req.Description = strings.TrimSpace(h.req.Description)
+	h.req.Services = normalizeServices(h.req.Services)
+	for _, name := range h.req.Services {
+		if strings.ContainsAny(name, `/\`) {
+			return errs.Newf(errs.CodeInvalidParam, "服务名非法: %s", name)
+		}
+	}
 	return nil
 }
 
 func (h *Create) Do(ctx context.Context) error {
-	base := id.Slug(h.req.Slug)
-	if strings.TrimSpace(h.req.Slug) == "" {
+	base := strings.TrimSpace(h.req.Slug)
+	if base != "" {
+		base = id.Slug(base)
+	} else {
+		base = h.deps.Engine.GenerateSlug(ctx, h.req.Name)
+	}
+	if base == "" {
 		base = id.Slug(h.req.Name)
 	}
 	slug := base
@@ -99,8 +112,69 @@ func (h *Create) Do(ctx context.Context) error {
 	if err := h.deps.Store.EnsureSteps(ctx, r.ID); err != nil {
 		return err
 	}
+	if err := h.createRepos(ctx, r); err != nil {
+		return err
+	}
 	h.rsp.Requirement = r
 	return nil
+}
+
+func (h *Create) createRepos(ctx context.Context, r *model.Requirement) error {
+	names := make([]string, 0, len(h.req.Services))
+	for _, name := range h.req.Services {
+		url := ""
+		if u, ok := h.deps.Config.LookupCloneURL(name); ok {
+			url = u
+		}
+		repo := &model.RequirementRepo{
+			RequirementID: r.ID,
+			ServiceName:   name,
+			CloneURL:      url,
+			LocalPath:     filepath.Join(r.WorkspacePath, name),
+			BranchName:    r.BranchName,
+			CloneStatus:   constant.CloneStatusPending,
+			BranchStatus:  constant.BranchStatusPending,
+		}
+		if err := h.deps.Store.CreateRepo(ctx, repo); err != nil {
+			return err
+		}
+		_ = h.deps.Store.SetCandidateDecision(ctx, r.ID, name, "accepted")
+		names = append(names, name)
+	}
+	var content string
+	if len(names) == 0 {
+		content = fmt.Sprintf("已创建需求，分支：%s。\n\n还没有登记服务，可以点击右上角「服务」补充。", r.BranchName)
+	} else {
+		content = fmt.Sprintf("已创建需求，分支：%s。\n\n已登记服务：%s。\n\n第一步会自动搜索未知服务的仓库地址并 clone；需要调整可点击右上角「服务」。",
+			r.BranchName, strings.Join(names, "、"))
+	}
+	_ = h.deps.Store.AddMessage(ctx, &model.Message{
+		RequirementID: r.ID,
+		Role:          constant.RoleAssistant,
+		Kind:          constant.MsgKindText,
+		Content:       content,
+		RelatedStep:   constant.StepBranch,
+	})
+	return nil
+}
+
+func normalizeServices(in []string) []string {
+	seen := make(map[string]bool, len(in))
+	out := make([]string, 0, len(in))
+	for _, item := range in {
+		parts := strings.FieldsFunc(item, func(r rune) bool {
+			return r == ',' || r == '，' || r == '、' || r == ' ' || r == '\t' || r == '\n' || r == '\r'
+		})
+		for _, part := range parts {
+			name := strings.TrimSpace(part)
+			if name == "" || seen[name] {
+				continue
+			}
+			seen[name] = true
+			out = append(out, name)
+		}
+	}
+	return out
 }
 
 func (h *Create) After(ctx context.Context) error {

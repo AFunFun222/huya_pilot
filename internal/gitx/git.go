@@ -121,3 +121,26 @@ func (c *Client) Merge(ctx context.Context, dir, source, message string) error {
 func (c *Client) DiffStat(ctx context.Context, dir, base string) (string, error) {
 	return c.Run(ctx, dir, "diff", "--stat", base+"..HEAD")
 }
+
+// LsRemote checks whether a remote repository is reachable.
+func (c *Client) LsRemote(ctx context.Context, url string) error {
+	cmd := exec.CommandContext(ctx, "git", "ls-remote", "--heads", url)
+	cmd.Env = append(os.Environ(),
+		"GIT_TERMINAL_PROMPT=0",
+		"GIT_SSH_COMMAND=ssh -o BatchMode=yes -o ConnectTimeout=5",
+	)
+	out, err := cmd.CombinedOutput()
+	if err != nil {
+		return errs.Newf(errs.CodeFailed, "ls-remote 失败: %s", id.Short(strings.TrimSpace(string(out)), 200))
+	}
+	if strings.TrimSpace(string(out)) == "" {
+		return errs.Newf(errs.CodeNotFound, "远程仓库为空或不存在")
+	}
+	return nil
+}
+
+// RemoteURL returns the origin URL of an existing clone.
+func (c *Client) RemoteURL(ctx context.Context, dir string) (string, error) {
+	out, err := c.Run(ctx, dir, "remote", "get-url", "origin")
+	return strings.TrimSpace(out), err
+}

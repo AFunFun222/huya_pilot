@@ -97,10 +97,8 @@ export interface Evidence {
 
 export interface CreatePayload {
   name: string
-  description: string
   category: string
-  slug: string
-  repo_group_url: string
+  services: string[]
 }
 
 export interface ServiceSelection {

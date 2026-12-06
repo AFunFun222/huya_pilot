@@ -523,14 +523,15 @@ claude -p "<step prompt>" \
 
 创建需求时（G0）：
 
-1. 用户输入需求名与描述。
-2. 系统产出候选服务卡片，按分值排序，每张卡附证据：
-   - 关键词/别名匹配（需求文本 ↔ 服务名、接口前缀）；
-   - 依赖证据（已选仓库的 `go.mod` module、RPC 调用、codegraph 跨仓符号）；
-   - 历史共现（过往需求中同时出现的服务）。
-3. 证据展示为可点击的文件路径/代码位置；无证据不推荐。
-4. 用户勾选确认后才 clone；被拒绝的候选仍保留记录，后续可翻出。
-5. clone URL 规则：`git@git.huya.info:projecta/<group>/<service>.git`，按服务名索引；无法推断时要求手填。
+1. 用户填写需求名称、类型与服务名（逗号/空格分隔）；不再填写描述、分支短名与仓库组地址。
+2. 分支短名由系统生成（优先调用 claude，失败回退拼音），格式为 `feature/zjx_*` 或 `fix/zjx_*`。
+3. 已知服务直接从配置目录解析 clone URL；未知服务按以下顺序搜索：
+   - 历史需求中使用过的 clone URL；
+   - `local_search_roots`（默认 `~/goCode`、`~/GolandProjects`、`~/workspace`）下已有的本地 clone，读取其 origin；
+   - 配置的 GitLab API（`gitlab_api_url` + `GITLAB_TOKEN` 环境变量或 `gitlab_token`）；
+   - `service_search_groups` 逐个 `git ls-remote` 探测。
+   全部失败则报错并提示手动填写。
+4. 「服务」按钮仍保留候选推荐：关键词/别名匹配、已选仓库依赖、历史共现，每条附证据，用于补充漏配。
 
 一期不依赖内部服务清单 API；若后续提供，可作为第四类证据接入。
 
@@ -600,7 +601,7 @@ claude -p "<step prompt>" \
 
 | 方法 | 路径 | 说明 |
 | --- | --- | --- |
-| POST | `/requirements` | 创建需求（name、category、description、repo_group_url） |
+| POST | `/requirements` | 创建需求（name、category、services[]；description/slug/repo_group_url 可选） |
 | GET | `/requirements?group=active\|history\|archived` | 列表 |
 | GET | `/requirements/{id}` | 详情（含步骤与仓） |
 | POST | `/requirements/{id}/start` | 启动流水线 |

@@ -134,7 +134,6 @@ async function createRequirement(payload: CreatePayload) {
     showNew.value = false
     await refreshList()
     await selectRequirement(created.id)
-    showPicker.value = true
   })
 }
 

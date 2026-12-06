@@ -112,17 +112,25 @@ func (h *Clone) Do(ctx context.Context) error {
 	if err != nil {
 		return err
 	}
-	seen := make(map[string]bool, len(existing))
+	existingByName := make(map[string]*model.RequirementRepo, len(existing))
 	for _, repo := range existing {
-		seen[repo.ServiceName] = true
+		existingByName[repo.ServiceName] = repo
 	}
 	for _, svc := range h.req.Services {
-		if seen[svc.Name] {
-			continue
-		}
 		url := svc.CloneURL
 		if url == "" {
-			url = h.deps.Config.CloneURLByName(svc.Name)
+			if u, ok := h.deps.Config.LookupCloneURL(svc.Name); ok {
+				url = u
+			}
+		}
+		if repo, ok := existingByName[svc.Name]; ok {
+			if repo.CloneURL == "" && url != "" {
+				repo.CloneURL = url
+				if err := h.deps.Store.UpdateRepo(ctx, repo); err != nil {
+					return err
+				}
+			}
+			continue
 		}
 		repo := &model.RequirementRepo{
 			RequirementID: r.ID,
