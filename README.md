@@ -1,0 +1,134 @@
+# Huya_Pilot
+
+> 工程名仍为 `take_it_easy`（模块名、数据库与二进制不变），产品名为 **Huya_Pilot**。
+
+本地单机、Human-in-the-Loop 的研发工作台：**需求分析 → 编码 → 单元测试 → 提交发布 → 线上监控**。
+Go 后端 + Vue 3 前端 + SQLite，所有 Agent 操作调起本机 `claude` CLI 执行。
+
+设计文档：[docs/take_it_easy.md](docs/take_it_easy.md)
+数据库变更：[docs/take_it_easy.sql](docs/take_it_easy.sql)
+
+---
+
+## 目录结构
+
+```
+cmd/server/                 启动入口（serve / guard-hook）
+internal/config/            配置加载（~/take_it_easy/config.yaml）
+internal/store/             SQLite 访问层与 schema
+internal/model/             数据模型
+internal/flow/              12 步流程引擎、分支、交付、监控、文档扫描
+internal/claude/            claude CLI 子进程与 stream-json 解析
+internal/prompt/            各步骤 Prompt 模板
+internal/guard/             红线校验、PreToolUse hook、workspace 安装
+internal/gitx/              Git 操作封装
+internal/suggest/           候选服务与证据
+internal/events/            SSE 事件总线
+internal/handler/           API handler（Before-Do-After）
+internal/server/            HTTP 路由、SSE、静态资源
+internal/web/               前端产物 embed
+web/                        Vue 3 + Vite 前端源码
+workspaces/                 运行时生成（已 gitignore）
+```
+
+## 环境要求
+
+- Go 1.23+
+- Node.js LTS（本机安装在 `~/.local/node`，`node`/`npm` 已链接到 `/usr/local/bin`）
+- 本机可用的 `claude` CLI（已登录）
+- Git 与可访问 `git.huya.info` 的 SSH 凭据
+
+## 启动
+
+```bash
+# 1. 后端依赖（首次）
+go mod tidy
+
+# 2. 前端依赖与构建
+cd web
+npm install
+npm run build
+cd ..
+
+# 3. 启动
+go run ./cmd/server
+# 打开 http://127.0.0.1:8787
+```
+
+开发模式：`cd web && npm run dev`，Vite 会把 `/api` 代理到 `127.0.0.1:8787`。
+
+首次启动会在 `~/take_it_easy/` 生成 `config.yaml` 和 `take_it_easy.db`。
+
+## 配置（~/take_it_easy/config.yaml）
+
+```yaml
+bind: 127.0.0.1
+port: 8787
+data_dir: ~/take_it_easy
+claude_bin: claude
+branch_prefix: zjx
+concurrency: 2
+step_timeout_minutes: 60
+test_timeout_minutes: 30
+clone_url_template: git@git.huya.info:projecta/%s.git
+repo_group_url: https://git.huya.info/projecta
+default_test_branch: feature/test
+branch_targets:
+  acommunity_store_svr: feature/new-test
+services:
+  - name: acommunity_store_svr
+    group: community/server
+    aliases: [store, 商城]
+```
+
+工作区布局：
+
+```
+~/take_it_easy/workspaces/<需求slug>/
+  acommunity_store_svr/      # 服务仓直接放在这里
+  coupon_svr/
+  docs/<需求名称>/           # 全部文档与产物
+  logs/
+  .claude/                   # guard.sh + settings.json（流程第一步生成）
+```
+
+## 使用流程
+
+1. 新建需求：填写名称、描述、类型（feature/fix）、可选分支短名。
+2. 确认候选服务：系统按「关键词命中 / 已选仓 go.mod 依赖 / 历史共现」给出证据，勾选后保存。
+3. 点击「开始流程」，12 步依次执行；遇到关卡停在对话里等待确认。
+4. 「执行详情」抽屉可看实时事件、工具调用、原始输出与产物；支持单步重跑 / 干净上下文重跑。
+5. 第 5 步是交互式问答：在输入框回答 Agent 追问，问答结束后回复 `tdd` 或 `sdd` 再确认。
+6. 第 12 步在确认框回复 `a` 或 `b` 选择监控方案，生成 Prompt 与 HTML 报告模板。
+
+## 红线
+
+以下动作在两层被拦截（后端校验 + workspace `.claude` PreToolUse hook）：
+
+- 合并或 push **master**
+- 发布**生产环境**（`cd-dev` / `cdctl` + prod）
+- `git push --force`、`git reset --hard`
+- `sudo`、宽泛删除
+- 读取 `.ssh` / `.aws` / `.env` 等凭据
+- 写入工作区之外的路径
+- 修改 `guard.sh` / `settings.json`
+
+测试环境发布仍需人工确认；生产环境只生成草案。
+
+## 已知限制 / 注意
+
+- `claude` 的 `--permission-mode bypassPermissions` 与 hook 行为可能随 CLI 版本变化，升级后请先在空 workspace 验证。
+- 本机没有 `branch-diff-test-cases` skill，第 10 步会使用内置等价流程并在产物中注明。
+- 终止需求目前只停止后续调度，不会立刻杀死正在运行的 claude 子进程。
+- 所有代码与文档会发送给模型服务（通过本机 claude），这是预期行为。
+- 首次 `go mod tidy` 需要网络访问 Go module 代理。
+
+## 接口
+
+REST + SSE，统一前缀 `/api`。详见设计文档第 11 节。SSE 地址：
+
+```
+GET /api/requirements/{id}/events
+```
+
+服务端以 `data: {id,type,requirement_id,step_id,payload,created_at}` 推送，浏览器断线重连时可通过 `Last-Event-ID` 补发。

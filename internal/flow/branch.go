@@ -1,0 +1,119 @@
+package flow
+
+import (
+	"context"
+	"fmt"
+	"os"
+	"path/filepath"
+	"strings"
+
+	"take_it_easy/internal/constant"
+	"take_it_easy/internal/errs"
+	"take_it_easy/internal/guard"
+	"take_it_easy/internal/model"
+)
+
+func (e *Engine) runBranch(ctx context.Context, req *model.Requirement, st *model.RequirementStep) (bool, error) {
+	if err := e.ensureDirs(req); err != nil {
+		return false, err
+	}
+	if err := guard.Install(req.WorkspacePath); err != nil {
+		return false, err
+	}
+	repos, err := e.store.ListRepos(ctx, req.ID)
+	if err != nil {
+		return false, err
+	}
+	if len(repos) == 0 {
+		return false, errs.New(errs.CodeInvalidParam, "请先选择并确认要克隆的服务")
+	}
+	branch := strings.TrimSpace(req.BranchName)
+	if branch == "" {
+		return false, errs.New(errs.CodeInvalidParam, "分支名为空")
+	}
+	lines := make([]string, 0, len(repos))
+	for _, repo := range repos {
+		local := filepath.Join(req.WorkspacePath, repo.ServiceName)
+		fresh := false
+		if !e.git.Exists(local) {
+			url := repo.CloneURL
+			if url == "" {
+				url = e.cfg.CloneURLByName(repo.ServiceName)
+			}
+			if err := e.git.Clone(ctx, url, local); err != nil {
+				repo.CloneStatus = constant.CloneStatusFailed
+				repo.LocalPath = local
+				_ = e.store.UpdateRepo(ctx, repo)
+				return false, err
+			}
+			fresh = true
+		}
+		repo.CloneStatus = constant.CloneStatusCloned
+		repo.LocalPath = local
+		repo.BranchName = branch
+		dirty, err := e.git.IsDirty(ctx, local)
+		if err != nil {
+			return false, err
+		}
+		if dirty {
+			repo.BranchStatus = constant.BranchStatusFailed
+			_ = e.store.UpdateRepo(ctx, repo)
+			return false, errs.Newf(errs.CodeConflict, "仓库 %s 存在未提交变更，请先处理后再执行", repo.ServiceName)
+		}
+		switch {
+		case e.git.BranchExists(ctx, local, branch):
+			if err := e.git.Checkout(ctx, local, branch); err != nil {
+				return false, err
+			}
+		case fresh:
+			if err := e.git.CreateBranch(ctx, local, branch); err != nil {
+				return false, err
+			}
+		default:
+			if err := e.checkoutMaster(ctx, local); err != nil {
+				return false, err
+			}
+			if err := e.git.Pull(ctx, local, "origin", constant.MasterBranch); err != nil {
+				return false, err
+			}
+			if err := e.git.CreateBranch(ctx, local, branch); err != nil {
+				return false, err
+			}
+		}
+		base, err := e.git.Head(ctx, local)
+		if err != nil {
+			return false, err
+		}
+		repo.BaseCommit = base
+		repo.BranchStatus = constant.BranchStatusCreated
+		if err := e.store.UpdateRepo(ctx, repo); err != nil {
+			return false, err
+		}
+		lines = append(lines, fmt.Sprintf("- %s：branch=%s，base=%s", repo.ServiceName, branch, base))
+	}
+	if err := e.writeBranchDoc(req, branch, lines); err != nil {
+		return false, err
+	}
+	return true, nil
+}
+
+func (e *Engine) checkoutMaster(ctx context.Context, dir string) error {
+	if err := e.git.Checkout(ctx, dir, constant.MasterBranch); err != nil {
+		if err2 := e.git.Checkout(ctx, dir, constant.MainBranch); err2 != nil {
+			return err
+		}
+	}
+	return nil
+}
+
+func (e *Engine) writeBranchDoc(req *model.Requirement, branch string, lines []string) error {
+	path := filepath.Join(e.docsDir(req), "分支信息.md")
+	content := "# 分支信息\n\n" +
+		"- 需求：" + req.Name + "\n" +
+		"- 分支：" + branch + "\n\n" +
+		"## 各服务基线\n\n" + strings.Join(lines, "\n") + "\n"
+	if err := os.WriteFile(path, []byte(content), 0o644); err != nil {
+		return errs.Newf(errs.CodeInternal, "写入分支信息失败: %v", err)
+	}
+	return nil
+}

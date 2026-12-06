@@ -1,0 +1,302 @@
+<script setup lang="ts">
+import { computed, onBeforeUnmount, onMounted, ref } from 'vue'
+import Sidebar from './components/Sidebar.vue'
+import StepBar from './components/StepBar.vue'
+import ChatPanel from './components/ChatPanel.vue'
+import ExecutionDrawer from './components/ExecutionDrawer.vue'
+import NewRequirementDialog from './components/NewRequirementDialog.vue'
+import ServicePicker from './components/ServicePicker.vue'
+import WelcomePanel from './components/WelcomePanel.vue'
+import { api } from './api'
+import type { CreatePayload, Detail, Message, Requirement, StreamEvent } from './types'
+
+const requirements = ref<Requirement[]>([])
+const selectedId = ref<number | null>(null)
+const detail = ref<Detail | null>(null)
+const messages = ref<Message[]>([])
+const events = ref<StreamEvent[]>([])
+const error = ref('')
+const acting = ref(false)
+const showNew = ref(false)
+const showPicker = ref(false)
+const drawerOpen = ref(false)
+const drawerStep = ref(0)
+let source: EventSource | null = null
+
+const statusText: Record<string, string> = {
+  draft: '待开始',
+  running: '执行中',
+  waiting_human: '等待确认',
+  failed: '失败',
+  completed: '已完成',
+  archived: '已归档',
+  aborted: '已终止',
+}
+
+const active = computed(() =>
+  requirements.value.filter((r) => ['draft', 'running', 'waiting_human', 'failed'].includes(r.status)),
+)
+const history = computed(() => requirements.value.filter((r) => r.status === 'completed'))
+const archived = computed(() => requirements.value.filter((r) => ['archived', 'aborted'].includes(r.status)))
+const canStart = computed(() => {
+  const s = detail.value?.requirement.status
+  return !!s && !['completed', 'archived', 'aborted', 'running', 'waiting_human'].includes(s)
+})
+const startLabel = computed(() => {
+  const s = detail.value?.requirement.status
+  return s === 'draft' || !detail.value?.requirement.current_step ? '开始流程' : '继续执行'
+})
+
+async function refreshList() {
+  requirements.value = await api.listRequirements('all')
+}
+
+async function refreshDetail() {
+  if (!selectedId.value) return
+  detail.value = await api.get(selectedId.value)
+}
+
+async function refreshMessages() {
+  if (!selectedId.value) return
+  messages.value = await api.messages(selectedId.value)
+}
+
+function closeStream() {
+  source?.close()
+  source = null
+}
+
+function connect(id: number) {
+  closeStream()
+  source = new EventSource(`/api/requirements/${id}/events`)
+  source.onmessage = (event) => {
+    try {
+      onEvent(JSON.parse(event.data) as StreamEvent)
+    } catch {
+      /* ignore malformed event */
+    }
+  }
+}
+
+function onEvent(ev: StreamEvent) {
+  events.value.push(ev)
+  if (events.value.length > 1200) {
+    events.value.splice(0, events.value.length - 1200)
+  }
+  switch (ev.type) {
+    case 'message.created':
+      void refreshMessages()
+      break
+    case 'requirement.updated':
+    case 'step.started':
+    case 'step.gate':
+    case 'step.finished':
+    case 'step.failed':
+    case 'artifact.created':
+      void refreshDetail()
+      void refreshList()
+      break
+    default:
+      break
+  }
+}
+
+async function selectRequirement(id: number) {
+  selectedId.value = id
+  drawerOpen.value = false
+  showPicker.value = false
+  events.value = []
+  error.value = ''
+  connect(id)
+  try {
+    await Promise.all([refreshDetail(), refreshMessages(), refreshList()])
+  } catch (e) {
+    error.value = e instanceof Error ? e.message : '加载需求失败'
+  }
+}
+
+async function withAction(fn: () => Promise<void>) {
+  if (acting.value) return
+  acting.value = true
+  error.value = ''
+  try {
+    await fn()
+  } catch (e) {
+    error.value = e instanceof Error ? e.message : '操作失败'
+  } finally {
+    acting.value = false
+  }
+}
+
+async function createRequirement(payload: CreatePayload) {
+  await withAction(async () => {
+    const created = await api.create(payload)
+    showNew.value = false
+    await refreshList()
+    await selectRequirement(created.id)
+    showPicker.value = true
+  })
+}
+
+async function start() {
+  if (!selectedId.value) return
+  await withAction(async () => {
+    await api.start(selectedId.value as number)
+    await Promise.all([refreshDetail(), refreshList()])
+  })
+}
+
+async function cancel() {
+  if (!selectedId.value) return
+  if (!window.confirm('确定终止这个需求吗？已执行的步骤记录会保留。')) return
+  await withAction(async () => {
+    await api.cancel(selectedId.value as number)
+    await Promise.all([refreshDetail(), refreshList()])
+  })
+}
+
+async function send(text: string) {
+  if (!selectedId.value) return
+  await withAction(async () => {
+    await api.sendMessage(selectedId.value as number, text)
+    await refreshMessages()
+  })
+}
+
+async function confirm(step: number, decision: string, comment: string) {
+  if (!selectedId.value) return
+  await withAction(async () => {
+    await api.confirm(selectedId.value as number, step, decision, comment)
+    await Promise.all([refreshDetail(), refreshMessages(), refreshList()])
+  })
+}
+
+async function runStep(step: number, clean = false) {
+  if (!selectedId.value || !step) return
+  await withAction(async () => {
+    await api.runStep(selectedId.value as number, step, clean)
+    openDrawer(step)
+    await refreshDetail()
+  })
+}
+
+async function onServicesConfirmed() {
+  showPicker.value = false
+  await withAction(async () => {
+    await Promise.all([refreshDetail(), refreshList()])
+  })
+}
+
+function mergeEvents(list: StreamEvent[]) {
+  const map = new Map<number, StreamEvent>()
+  for (const ev of events.value) map.set(ev.id, ev)
+  for (const ev of list) map.set(ev.id, ev)
+  events.value = Array.from(map.values()).sort((a, b) => a.id - b.id)
+}
+
+async function openDrawer(no: number) {
+  drawerStep.value = no
+  drawerOpen.value = true
+  if (!selectedId.value || !no) return
+  try {
+    const res = await api.stepLogs(selectedId.value, no)
+    mergeEvents(res.events)
+  } catch {
+    /* logs are best-effort */
+  }
+}
+
+onMounted(async () => {
+  try {
+    await refreshList()
+    const first = active.value[0] || history.value[0]
+    if (first) await selectRequirement(first.id)
+  } catch (e) {
+    error.value = e instanceof Error ? e.message : '初始化失败'
+  }
+})
+
+onBeforeUnmount(closeStream)
+</script>
+
+<template>
+  <div class="app">
+    <Sidebar
+      :active="active"
+      :history="history"
+      :archived="archived"
+      :selected-id="selectedId"
+      @select="selectRequirement"
+      @create="showNew = true"
+    />
+
+    <main v-if="detail" class="main">
+      <header class="topbar">
+        <div>
+          <h1>{{ detail.requirement.name }}</h1>
+          <div class="meta">
+            <span>{{ detail.requirement.branch_name }}</span>
+            <span>{{ statusText[detail.requirement.status] || detail.requirement.status }}</span>
+            <span>第 {{ detail.requirement.current_step }}/12 步</span>
+            <span v-if="detail.requirement.dev_mode">{{ detail.requirement.dev_mode.toUpperCase() }}</span>
+            <span>{{ detail.repos.length }} 个服务</span>
+          </div>
+        </div>
+        <div class="topbar-actions">
+          <button class="btn ghost" @click="showPicker = true">服务</button>
+          <button class="btn" @click="openDrawer(detail.requirement.current_step)">执行详情</button>
+          <button class="btn primary" :disabled="acting || !canStart" @click="start">{{ startLabel }}</button>
+          <button
+            v-if="['running', 'waiting_human', 'failed'].includes(detail.requirement.status)"
+            class="btn danger"
+            :disabled="acting"
+            @click="cancel"
+          >
+            终止
+          </button>
+        </div>
+      </header>
+
+      <StepBar :steps="detail.steps" :current="detail.requirement.current_step" @select="openDrawer" />
+
+      <div v-if="error" class="banner">{{ error }}</div>
+
+      <ChatPanel
+        :messages="messages"
+        :detail="detail"
+        :busy="acting"
+        @send="send"
+        @confirm="confirm"
+        @run="runStep"
+      />
+    </main>
+
+    <main v-else class="main">
+      <WelcomePanel @create="showNew = true" />
+    </main>
+
+    <ExecutionDrawer
+      v-if="drawerOpen && detail"
+      :detail="detail"
+      :events="events"
+      :step-no="drawerStep"
+      @close="drawerOpen = false"
+      @run="runStep"
+    />
+
+    <NewRequirementDialog
+      v-if="showNew"
+      :busy="acting"
+      :error="error"
+      @close="showNew = false"
+      @submit="createRequirement"
+    />
+
+    <ServicePicker
+      v-if="showPicker && detail"
+      :detail="detail"
+      @close="showPicker = false"
+      @confirmed="onServicesConfirmed"
+    />
+  </div>
+</template>

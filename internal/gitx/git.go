@@ -1,0 +1,123 @@
+package gitx
+
+import (
+	"context"
+	"os"
+	"os/exec"
+	"path/filepath"
+	"strings"
+
+	"take_it_easy/internal/errs"
+	"take_it_easy/internal/id"
+)
+
+type Client struct{}
+
+func New() *Client {
+	return &Client{}
+}
+
+func (c *Client) Run(ctx context.Context, dir string, args ...string) (string, error) {
+	cmd := exec.CommandContext(ctx, "git", args...)
+	cmd.Dir = dir
+	cmd.Env = append(os.Environ(), "GIT_TERMINAL_PROMPT=0")
+	out, err := cmd.CombinedOutput()
+	text := strings.TrimSpace(string(out))
+	if err != nil {
+		return text, errs.Newf(errs.CodeFailed, "git %s 失败: %s", strings.Join(args, " "), id.Short(text, 600))
+	}
+	return text, nil
+}
+
+func (c *Client) Clone(ctx context.Context, url, target string) error {
+	parent := filepath.Dir(target)
+	if err := os.MkdirAll(parent, 0o755); err != nil {
+		return errs.Newf(errs.CodeInternal, "创建目录失败: %v", err)
+	}
+	_, err := c.Run(ctx, parent, "clone", url, target)
+	return err
+}
+
+func (c *Client) Exists(target string) bool {
+	info, err := os.Stat(filepath.Join(target, ".git"))
+	return err == nil && info.IsDir()
+}
+
+func (c *Client) IsDirty(ctx context.Context, dir string) (bool, error) {
+	out, err := c.Run(ctx, dir, "status", "--porcelain")
+	if err != nil {
+		return false, err
+	}
+	return strings.TrimSpace(out) != "", nil
+}
+
+func (c *Client) CurrentBranch(ctx context.Context, dir string) (string, error) {
+	out, err := c.Run(ctx, dir, "rev-parse", "--abbrev-ref", "HEAD")
+	return strings.TrimSpace(out), err
+}
+
+func (c *Client) BranchExists(ctx context.Context, dir, branch string) bool {
+	_, err := c.Run(ctx, dir, "rev-parse", "--verify", "refs/heads/"+branch)
+	return err == nil
+}
+
+func (c *Client) Checkout(ctx context.Context, dir, branch string) error {
+	_, err := c.Run(ctx, dir, "checkout", branch)
+	return err
+}
+
+func (c *Client) Pull(ctx context.Context, dir, remote, branch string) error {
+	_, err := c.Run(ctx, dir, "pull", remote, branch)
+	return err
+}
+
+func (c *Client) CreateBranch(ctx context.Context, dir, branch string) error {
+	_, err := c.Run(ctx, dir, "checkout", "-b", branch)
+	return err
+}
+
+func (c *Client) Head(ctx context.Context, dir string) (string, error) {
+	out, err := c.Run(ctx, dir, "rev-parse", "HEAD")
+	return strings.TrimSpace(out), err
+}
+
+func (c *Client) AddCommit(ctx context.Context, dir, message string) error {
+	if _, err := c.Run(ctx, dir, "add", "-A"); err != nil {
+		return err
+	}
+	_, err := c.Run(ctx, dir, "commit", "-m", message)
+	return err
+}
+
+func (c *Client) Push(ctx context.Context, dir, branch string) error {
+	_, err := c.Run(ctx, dir, "push", "origin", branch)
+	return err
+}
+
+func (c *Client) Fetch(ctx context.Context, dir string) error {
+	_, err := c.Run(ctx, dir, "fetch", "origin")
+	return err
+}
+
+func (c *Client) CheckoutBranch(ctx context.Context, dir, branch string) error {
+	if c.BranchExists(ctx, dir, branch) {
+		if err := c.Checkout(ctx, dir, branch); err != nil {
+			return err
+		}
+		return c.Pull(ctx, dir, "origin", branch)
+	}
+	if err := c.Fetch(ctx, dir); err != nil {
+		return err
+	}
+	_, err := c.Run(ctx, dir, "checkout", "-b", branch, "origin/"+branch)
+	return err
+}
+
+func (c *Client) Merge(ctx context.Context, dir, source, message string) error {
+	_, err := c.Run(ctx, dir, "merge", "--no-ff", source, "-m", message)
+	return err
+}
+
+func (c *Client) DiffStat(ctx context.Context, dir, base string) (string, error) {
+	return c.Run(ctx, dir, "diff", "--stat", base+"..HEAD")
+}

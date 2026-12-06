@@ -1,0 +1,125 @@
+package prompt
+
+import (
+	"fmt"
+	"strings"
+
+	"take_it_easy/internal/constant"
+)
+
+type StepContext struct {
+	RequirementName string
+	Description     string
+	Workspace       string
+	DocsDir         string
+	Services        []string
+	BranchName      string
+	DevMode         string
+	MonitorPlan     string
+}
+
+func Build(step int, c StepContext) string {
+	header := fmt.Sprintf(`你正在 Take It Easy 本地研发工作台中执行第 %d 步：%s。
+需求名称：%s
+工作目录：%s
+文档目录：%s
+涉及服务：%s
+分支：%s
+硬性边界：只允许修改工作目录内的文件；禁止合并 master、禁止 push master、禁止发布生产环境、禁止 force push。
+完成后输出简短总结（不超过 10 行），不要自动继续后续步骤。
+`, step, constant.StepTitle(step), c.RequirementName, c.Workspace, c.DocsDir, strings.Join(c.Services, ", "), c.BranchName)
+	switch step {
+	case constant.StepReqDoc:
+		return header + fmt.Sprintf(`
+任务：把需求描述整理成结构化 Markdown，写入 %s/需求描述.md。
+需求原始描述：
+---
+%s
+---
+文档必须包含：背景、目标、范围（做/不做）、验收点、涉及服务、风险与依赖。不要改动任何代码。`, c.DocsDir, c.Description)
+	case constant.StepParse:
+		return header + fmt.Sprintf(`
+任务：扫描 %s 与 %s 下的 .pdf、.xlsx、.png、.jpg 文件并解析：
+1. .pdf 调用 skill /pdf 提取正文与表格；
+2. .xlsx 调用 skill /xlsx 解析工作表与关键数据；
+3. 图片直接使用视觉能力做 OCR 与版面理解，不要安装额外 OCR 依赖。
+汇总输出 %s/需求解析整理.md，每条要点标注来源（文件名/页码/单元格）。解析失败的文件记录原因并继续。
+若本机缺少某个 skill，改用等价的内置流程完成，并在文档末尾注明降级情况。`, c.Workspace, c.DocsDir, c.DocsDir)
+	case constant.StepAnalyze:
+		return header + fmt.Sprintf(`
+任务：调用 skill /requirements-analysis 对本需求做深度分析。
+先判断各服务仓是否存在 .codegraph；存在则使用 codegraph 做影响面分析，不存在则用代码检索并注明。
+输出 %s/需求分析报告.md，必须包含：目标与范围、非目标、涉及服务/模块/接口清单、影响面与风险、任务拆解、验收标准。`, c.DocsDir)
+	case constant.StepGrill:
+		return header + fmt.Sprintf(`
+任务：调用 skill /mattpocock-skills:grill-with-docs 与用户进行两轮以上问答。
+首轮只问「对需求文档的理解」：范围、边界、歧义、验收点。
+次轮只问「对具体实现的理解」：模块改动、接口与数据结构、迁移、测试策略。
+规则：每轮只问问题并等待用户回答，禁止自问自答；至少完成两轮。
+问答结束后，基于「升级已有功能 or 近乎全新模块」推荐 TDD 或 SDD，并说明理由，等待用户选择。
+把完整问答与推荐写入 %s/问答记录.md。`, c.DocsDir)
+	case constant.StepRadius:
+		return header + fmt.Sprintf(`
+任务：重新审查当前实现方案是否满足「最小修改半径」。
+逐项检查：是否触碰无关模块或公共库、是否有更小替代方案、是否影响已有接口/数据结构/SQL、是否可加开关降级。
+输出 %s/最小修改半径评审.md，列出计划改动文件、风险等级、替代方案与结论。`, c.DocsDir)
+	case constant.StepSplit:
+		return header + fmt.Sprintf(`
+任务：把 %s/需求分析报告.md 拆分为多个可独立执行的子文档，放入 %s/%s/。
+每份子文档包含：范围、验收点、涉及文件、依赖关系、实现提示。输出编号文件名，如 01-目标与范围.md。`, c.DocsDir, c.DocsDir, constant.DocSplitDirName)
+	case constant.StepCode:
+		dev := c.DevMode
+		if dev == "" {
+			dev = "sdd"
+		}
+		return header + fmt.Sprintf(`
+任务：按 %s 模式完成代码开发。
+1. 先在各服务仓执行 codegraph 检索（存在 .codegraph 时），参考项目已有协议、handler、错误码、DAO 范式；
+2. 调用 skill /proto-interface 实现接口；
+3. 代码必须严格符合 skill /go-coding-standards 与全局 CLAUDE.md（若该 skill 在本机不可用，则严格按下述规则执行）：
+   - handler.NewXXX + Before-Do-After；
+   - 统一 errs.New(code, msg)；
+   - DAO 更新校验 affected rows；
+   - 禁止 for 循环内 DAO/Redis/RPC；
+   - 事务最小化，SQL 避免 OR 并确认索引；
+   - 多锁逐个 defer 解锁；
+   - 类型转换用 gconv，禁止 strconv；
+   - 金额/精度用 int64(×10000) 或 decimal，禁止浮点；
+   - 定时任务用 updateTime；
+   - 不主动生成 _test.go，测试统一下一步处理。
+禁止 commit/push/merge，禁止发布。完成后输出 %s/编码说明.md，列出各仓改动文件、接口变更、兼容性说明。`, dev, c.DocsDir)
+	case constant.StepConfig:
+		return header + fmt.Sprintf(`
+任务：整理本次新增或变更的数据库与配置，分别输出：
+1. %s/%s/%s.sql（不使用 NOT NULL，使用 DEFAULT；附索引检查结论）；
+2. %s/%s/%s_apollo.yaml；
+3. %s/%s/%s_trpc_go.yaml。
+配置项需注明默认值、作用域、回滚方式。不要执行数据库变更。`, c.DocsDir, constant.DocConfigDirName, c.RequirementName,
+			c.DocsDir, constant.DocConfigDirName, c.RequirementName,
+			c.DocsDir, constant.DocConfigDirName, c.RequirementName)
+	case constant.StepTest:
+		return header + fmt.Sprintf(`
+任务：为本次变更生成并执行单元测试。
+1. 计算各服务仓相对基线 commit 的 diff；
+2. 调用 skill /branch-diff-test-cases；若本机不存在该 skill，使用等价内置流程：按 diff 识别函数 → 边界分析 → 表驱动测试 → 编译验证；
+3. 仅在仓库目录内执行 go test，只跑受影响包，超时 30 分钟；不要修改业务逻辑；
+4. 输出 %s/测试报告.md：用例数、通过/失败、覆盖率（可得时）、失败详情、复现命令。
+禁止 commit/push。`, c.DocsDir)
+	case constant.StepDeliver:
+		return header + "任务：生成提交与发布草案，不执行任何 git 写操作。"
+	case constant.StepMonitor:
+		return header + "任务：根据监控方案生成 Prompt 与 HTML 报告模板。"
+	default:
+		return header
+	}
+}
+
+// ChatPrompt is used while the step-5 grilling conversation is active.
+func ChatPrompt(userMessage string) string {
+	return fmt.Sprintf(`继续需求澄清问答。用户刚才的回答如下：
+---
+%s
+---
+请基于回答继续追问；如果两轮核心问题已经覆盖，给出 TDD/SDD 推荐与理由，并等待用户选择。
+仍然禁止修改代码、禁止 git 写操作。`, userMessage)
+}

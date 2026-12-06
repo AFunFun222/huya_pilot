@@ -1,0 +1,409 @@
+package server
+
+import (
+	"encoding/json"
+	"fmt"
+	"log"
+	"net/http"
+	"strings"
+	"time"
+
+	"github.com/gogf/gf/v2/util/gconv"
+
+	"take_it_easy/internal/basics"
+	"take_it_easy/internal/constant"
+	"take_it_easy/internal/errs"
+	"take_it_easy/internal/handler"
+	reqhandler "take_it_easy/internal/handler/requirement"
+	sethandler "take_it_easy/internal/handler/setting"
+	"take_it_easy/internal/model"
+	"take_it_easy/internal/web"
+)
+
+type Server struct {
+	deps *handler.Deps
+	mux  *http.ServeMux
+}
+
+func New(deps *handler.Deps) *Server {
+	s := &Server{deps: deps, mux: http.NewServeMux()}
+	s.routes()
+	return s
+}
+
+func (s *Server) Routes() http.Handler {
+	return recoverer(requestLogger(s.mux))
+}
+
+func (s *Server) routes() {
+	s.mux.HandleFunc("POST /api/requirements", s.createRequirement)
+	s.mux.HandleFunc("GET /api/requirements", s.listRequirements)
+	s.mux.HandleFunc("GET /api/requirements/{id}", s.getRequirement)
+	s.mux.HandleFunc("POST /api/requirements/{id}/start", s.startRequirement)
+	s.mux.HandleFunc("POST /api/requirements/{id}/cancel", s.cancelRequirement)
+	s.mux.HandleFunc("POST /api/requirements/{id}/steps/{no}/run", s.runStep)
+	s.mux.HandleFunc("POST /api/requirements/{id}/steps/{no}/confirm", s.confirmStep)
+	s.mux.HandleFunc("POST /api/requirements/{id}/steps/{no}/skip", s.skipStep)
+	s.mux.HandleFunc("GET /api/requirements/{id}/steps/{no}/logs", s.stepLogs)
+	s.mux.HandleFunc("GET /api/requirements/{id}/messages", s.listMessages)
+	s.mux.HandleFunc("POST /api/requirements/{id}/messages", s.sendMessage)
+	s.mux.HandleFunc("POST /api/requirements/{id}/services/suggest", s.suggestServices)
+	s.mux.HandleFunc("POST /api/requirements/{id}/services/clone", s.cloneServices)
+	s.mux.HandleFunc("GET /api/requirements/{id}/artifacts", s.listArtifacts)
+	s.mux.HandleFunc("GET /api/requirements/{id}/events", s.handleEvents)
+	s.mux.HandleFunc("GET /api/settings", s.getSettings)
+	s.mux.HandleFunc("PATCH /api/settings", s.updateSettings)
+	s.mux.Handle("/", web.Handler())
+}
+
+func pathID(r *http.Request) int64 {
+	return gconv.Int64(r.PathValue("id"))
+}
+
+func pathStep(r *http.Request) int {
+	return gconv.Int(r.PathValue("no"))
+}
+
+func (s *Server) createRequirement(w http.ResponseWriter, r *http.Request) {
+	var req reqhandler.CreateReq
+	if err := handler.Bind(r, &req); err != nil {
+		handler.WriteError(w, err)
+		return
+	}
+	rsp := &reqhandler.CreateRsp{}
+	h := reqhandler.NewCreate(&req, rsp, s.deps)
+	if err := basics.HandlerRequest(r.Context(), h); err != nil {
+		handler.WriteError(w, err)
+		return
+	}
+	handler.WriteOK(w, rsp)
+}
+
+func (s *Server) listRequirements(w http.ResponseWriter, r *http.Request) {
+	group := r.URL.Query().Get("group")
+	if group == "" {
+		group = "all"
+	}
+	req := &reqhandler.ListReq{Group: group}
+	rsp := &reqhandler.ListRsp{}
+	h := reqhandler.NewList(req, rsp, s.deps)
+	if err := basics.HandlerRequest(r.Context(), h); err != nil {
+		handler.WriteError(w, err)
+		return
+	}
+	handler.WriteOK(w, rsp)
+}
+
+func (s *Server) getRequirement(w http.ResponseWriter, r *http.Request) {
+	req := &reqhandler.GetReq{ID: pathID(r)}
+	rsp := &reqhandler.GetRsp{}
+	h := reqhandler.NewGet(req, rsp, s.deps)
+	if err := basics.HandlerRequest(r.Context(), h); err != nil {
+		handler.WriteError(w, err)
+		return
+	}
+	handler.WriteOK(w, rsp)
+}
+
+func (s *Server) startRequirement(w http.ResponseWriter, r *http.Request) {
+	req := &reqhandler.StartReq{ID: pathID(r)}
+	rsp := &reqhandler.StartRsp{}
+	h := reqhandler.NewStart(req, rsp, s.deps)
+	if err := basics.HandlerRequest(r.Context(), h); err != nil {
+		handler.WriteError(w, err)
+		return
+	}
+	handler.WriteOK(w, rsp)
+}
+
+func (s *Server) cancelRequirement(w http.ResponseWriter, r *http.Request) {
+	req := &reqhandler.CancelReq{ID: pathID(r)}
+	rsp := &reqhandler.CancelRsp{}
+	h := reqhandler.NewCancel(req, rsp, s.deps)
+	if err := basics.HandlerRequest(r.Context(), h); err != nil {
+		handler.WriteError(w, err)
+		return
+	}
+	handler.WriteOK(w, rsp)
+}
+
+func (s *Server) runStep(w http.ResponseWriter, r *http.Request) {
+	var body struct {
+		CleanContext bool `json:"clean_context"`
+	}
+	if r.ContentLength > 0 {
+		if err := handler.Bind(r, &body); err != nil {
+			handler.WriteError(w, err)
+			return
+		}
+	}
+	req := &reqhandler.RunStepReq{ID: pathID(r), StepNo: pathStep(r), CleanContext: body.CleanContext}
+	rsp := &reqhandler.RunStepRsp{}
+	h := reqhandler.NewRunStep(req, rsp, s.deps)
+	if err := basics.HandlerRequest(r.Context(), h); err != nil {
+		handler.WriteError(w, err)
+		return
+	}
+	handler.WriteOK(w, rsp)
+}
+
+func (s *Server) confirmStep(w http.ResponseWriter, r *http.Request) {
+	var body struct {
+		Decision string   `json:"decision"`
+		Comment  string   `json:"comment"`
+		Services []string `json:"services"`
+	}
+	if err := handler.Bind(r, &body); err != nil {
+		handler.WriteError(w, err)
+		return
+	}
+	req := &reqhandler.ConfirmReq{ID: pathID(r), StepNo: pathStep(r), Decision: body.Decision, Comment: body.Comment, Services: body.Services}
+	rsp := &reqhandler.ConfirmRsp{}
+	h := reqhandler.NewConfirm(req, rsp, s.deps)
+	if err := basics.HandlerRequest(r.Context(), h); err != nil {
+		handler.WriteError(w, err)
+		return
+	}
+	handler.WriteOK(w, rsp)
+}
+
+func (s *Server) skipStep(w http.ResponseWriter, r *http.Request) {
+	req := &reqhandler.SkipReq{ID: pathID(r), StepNo: pathStep(r)}
+	rsp := &reqhandler.SkipRsp{}
+	h := reqhandler.NewSkip(req, rsp, s.deps)
+	if err := basics.HandlerRequest(r.Context(), h); err != nil {
+		handler.WriteError(w, err)
+		return
+	}
+	handler.WriteOK(w, rsp)
+}
+
+func (s *Server) stepLogs(w http.ResponseWriter, r *http.Request) {
+	req := &reqhandler.StepLogsReq{
+		ID:     pathID(r),
+		StepNo: pathStep(r),
+		Limit:  gconv.Int(r.URL.Query().Get("limit")),
+	}
+	rsp := &reqhandler.StepLogsRsp{}
+	h := reqhandler.NewStepLogs(req, rsp, s.deps)
+	if err := basics.HandlerRequest(r.Context(), h); err != nil {
+		handler.WriteError(w, err)
+		return
+	}
+	handler.WriteOK(w, rsp)
+}
+
+func (s *Server) listMessages(w http.ResponseWriter, r *http.Request) {
+	req := &reqhandler.MessagesReq{ID: pathID(r)}
+	rsp := &reqhandler.MessagesRsp{}
+	h := reqhandler.NewMessages(req, rsp, s.deps)
+	if err := basics.HandlerRequest(r.Context(), h); err != nil {
+		handler.WriteError(w, err)
+		return
+	}
+	handler.WriteOK(w, rsp)
+}
+
+func (s *Server) sendMessage(w http.ResponseWriter, r *http.Request) {
+	var body struct {
+		Content string `json:"content"`
+	}
+	if err := handler.Bind(r, &body); err != nil {
+		handler.WriteError(w, err)
+		return
+	}
+	req := &reqhandler.SendMessageReq{ID: pathID(r), Content: body.Content}
+	rsp := &reqhandler.SendMessageRsp{}
+	h := reqhandler.NewSendMessage(req, rsp, s.deps)
+	if err := basics.HandlerRequest(r.Context(), h); err != nil {
+		handler.WriteError(w, err)
+		return
+	}
+	handler.WriteOK(w, rsp)
+}
+
+func (s *Server) suggestServices(w http.ResponseWriter, r *http.Request) {
+	req := &reqhandler.SuggestReq{ID: pathID(r)}
+	rsp := &reqhandler.SuggestRsp{}
+	h := reqhandler.NewSuggest(req, rsp, s.deps)
+	if err := basics.HandlerRequest(r.Context(), h); err != nil {
+		handler.WriteError(w, err)
+		return
+	}
+	handler.WriteOK(w, rsp)
+}
+
+func (s *Server) cloneServices(w http.ResponseWriter, r *http.Request) {
+	var body struct {
+		Services []reqhandler.ServiceItem `json:"services"`
+	}
+	if err := handler.Bind(r, &body); err != nil {
+		handler.WriteError(w, err)
+		return
+	}
+	req := &reqhandler.CloneReq{ID: pathID(r), Services: body.Services}
+	rsp := &reqhandler.CloneRsp{}
+	h := reqhandler.NewClone(req, rsp, s.deps)
+	if err := basics.HandlerRequest(r.Context(), h); err != nil {
+		handler.WriteError(w, err)
+		return
+	}
+	handler.WriteOK(w, rsp)
+}
+
+func (s *Server) listArtifacts(w http.ResponseWriter, r *http.Request) {
+	req := &reqhandler.ArtifactsReq{ID: pathID(r)}
+	rsp := &reqhandler.ArtifactsRsp{}
+	h := reqhandler.NewArtifacts(req, rsp, s.deps)
+	if err := basics.HandlerRequest(r.Context(), h); err != nil {
+		handler.WriteError(w, err)
+		return
+	}
+	handler.WriteOK(w, rsp)
+}
+
+func (s *Server) getSettings(w http.ResponseWriter, r *http.Request) {
+	req := &sethandler.GetReq{}
+	rsp := &sethandler.GetRsp{}
+	h := sethandler.NewGet(req, rsp, s.deps)
+	if err := basics.HandlerRequest(r.Context(), h); err != nil {
+		handler.WriteError(w, err)
+		return
+	}
+	handler.WriteOK(w, rsp)
+}
+
+func (s *Server) updateSettings(w http.ResponseWriter, r *http.Request) {
+	var body struct {
+		Key   string `json:"key"`
+		Value string `json:"value"`
+	}
+	if err := handler.Bind(r, &body); err != nil {
+		handler.WriteError(w, err)
+		return
+	}
+	req := &sethandler.UpdateReq{Key: body.Key, Value: body.Value}
+	rsp := &sethandler.UpdateRsp{}
+	h := sethandler.NewUpdate(req, rsp, s.deps)
+	if err := basics.HandlerRequest(r.Context(), h); err != nil {
+		handler.WriteError(w, err)
+		return
+	}
+	handler.WriteOK(w, rsp)
+}
+
+func (s *Server) handleEvents(w http.ResponseWriter, r *http.Request) {
+	id := pathID(r)
+	if id <= 0 {
+		handler.WriteError(w, errs.New(errs.CodeInvalidParam, "需求 ID 非法"))
+		return
+	}
+	flusher, ok := w.(http.Flusher)
+	if !ok {
+		handler.WriteError(w, errs.New(errs.CodeInternal, "当前连接不支持流式输出"))
+		return
+	}
+	w.Header().Set("Content-Type", "text/event-stream; charset=utf-8")
+	w.Header().Set("Cache-Control", "no-cache")
+	w.Header().Set("Connection", "keep-alive")
+	w.Header().Set("X-Accel-Buffering", "no")
+	w.WriteHeader(http.StatusOK)
+	lastID := gconv.Int64(r.Header.Get("Last-Event-ID"))
+	if lastID == 0 {
+		lastID = gconv.Int64(r.URL.Query().Get("last_id"))
+	}
+	subID, ch := s.deps.Hub.Subscribe(id)
+	defer s.deps.Hub.Unsubscribe(id, subID)
+	replay, err := s.deps.Store.ListEventsAfter(r.Context(), id, lastID, constant.SseReplayLimit)
+	if err == nil {
+		for _, ev := range replay {
+			if ev.ID <= lastID {
+				continue
+			}
+			writeSSE(w, ev)
+			lastID = ev.ID
+		}
+	}
+	flusher.Flush()
+	ticker := time.NewTicker(constant.SseHeartbeatSeconds * time.Second)
+	defer ticker.Stop()
+	for {
+		select {
+		case <-r.Context().Done():
+			return
+		case ev, open := <-ch:
+			if !open {
+				return
+			}
+			if ev.ID <= lastID {
+				continue
+			}
+			writeSSE(w, &ev)
+			lastID = ev.ID
+			flusher.Flush()
+		case <-ticker.C:
+			fmt.Fprint(w, ": ping\n\n")
+			flusher.Flush()
+		}
+	}
+}
+
+func writeSSE(w http.ResponseWriter, ev *model.StepEvent) {
+	payload := json.RawMessage(ev.PayloadJSON)
+	if len(payload) == 0 || !json.Valid(payload) {
+		payload = json.RawMessage("{}")
+	}
+	msg := map[string]any{
+		"id":             ev.ID,
+		"type":           ev.Type,
+		"requirement_id": ev.RequirementID,
+		"step_id":        ev.StepID,
+		"seq":            ev.Seq,
+		"payload":        payload,
+		"created_at":     ev.CreatedAt,
+	}
+	raw, err := json.Marshal(msg)
+	if err != nil {
+		return
+	}
+	fmt.Fprintf(w, "id: %d\ndata: %s\n\n", ev.ID, raw)
+}
+
+type statusWriter struct {
+	http.ResponseWriter
+	status int
+}
+
+func (w *statusWriter) WriteHeader(code int) {
+	w.status = code
+	w.ResponseWriter.WriteHeader(code)
+}
+
+func (w *statusWriter) Flush() {
+	if f, ok := w.ResponseWriter.(http.Flusher); ok {
+		f.Flush()
+	}
+}
+
+func requestLogger(next http.Handler) http.Handler {
+	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		start := time.Now()
+		sw := &statusWriter{ResponseWriter: w, status: http.StatusOK}
+		next.ServeHTTP(sw, r)
+		if strings.HasPrefix(r.URL.Path, "/api/") {
+			log.Printf("%s %s -> %d (%s)", r.Method, r.URL.Path, sw.status, time.Since(start))
+		}
+	})
+}
+
+func recoverer(next http.Handler) http.Handler {
+	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		defer func() {
+			if rec := recover(); rec != nil {
+				log.Printf("panic: %v", rec)
+				handler.WriteError(w, errs.New(errs.CodeInternal, "服务内部错误"))
+			}
+		}()
+		next.ServeHTTP(w, r)
+	})
+}

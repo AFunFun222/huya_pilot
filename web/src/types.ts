@@ -1,0 +1,109 @@
+export interface Requirement {
+  id: number
+  name: string
+  description: string
+  slug: string
+  category: string
+  branch_name: string
+  workspace_path: string
+  repo_group_url: string
+  status: string
+  current_step: number
+  dev_mode: string
+  monitor_plan: string
+  monitor_plan_confirmed: number
+  created_at: number
+  updated_at: number
+}
+
+export interface Step {
+  id: number
+  requirement_id: number
+  step_no: number
+  step_key: string
+  status: string
+  attempt: number
+  input_json: string
+  output_json: string
+  error_msg: string
+  started_at: number
+  finished_at: number
+  updated_at: number
+}
+
+export interface Repo {
+  id: number
+  requirement_id: number
+  service_name: string
+  clone_url: string
+  local_path: string
+  branch_name: string
+  base_commit: string
+  clone_status: string
+  branch_status: string
+}
+
+export interface Artifact {
+  id: number
+  requirement_id: number
+  kind: string
+  path: string
+  created_at: number
+}
+
+export interface Candidate {
+  id: number
+  requirement_id: number
+  service_name: string
+  clone_url: string
+  evidence_json: string
+  score: number
+  decision: string
+}
+
+export interface Detail {
+  requirement: Requirement
+  steps: Step[]
+  repos: Repo[]
+  artifacts: Artifact[]
+  candidates: Candidate[]
+}
+
+export interface Message {
+  id: number
+  requirement_id: number
+  role: string
+  kind: string
+  content: string
+  related_step: number
+  created_at: number
+}
+
+export interface StreamEvent {
+  id: number
+  type: string
+  requirement_id: number
+  step_id: number
+  seq: number
+  payload: unknown
+  created_at: number
+}
+
+export interface Evidence {
+  type: string
+  summary: string
+  ref: string
+}
+
+export interface CreatePayload {
+  name: string
+  description: string
+  category: string
+  slug: string
+  repo_group_url: string
+}
+
+export interface ServiceSelection {
+  name: string
+  clone_url: string
+}

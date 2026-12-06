@@ -1,0 +1,19 @@
+# runtime data
+workspaces/
+bin/
+take_it_easy.db
+take_it_easy.db-shm
+take_it_easy.db-wal
+config.yaml
+logs/
+*.log
+
+# frontend
+web/node_modules/
+internal/web/dist/*
+!internal/web/dist/index.html
+
+# editor
+.idea/
+.vscode/
+.DS_Store

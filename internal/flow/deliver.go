@@ -1,0 +1,154 @@
+package flow
+
+import (
+	"context"
+	"fmt"
+	"os"
+	"path/filepath"
+	"strings"
+
+	"take_it_easy/internal/constant"
+	"take_it_easy/internal/errs"
+	"take_it_easy/internal/guard"
+	"take_it_easy/internal/model"
+)
+
+func (e *Engine) runDeliverPlan(ctx context.Context, req *model.Requirement, st *model.RequirementStep) (bool, error) {
+	if err := e.ensureDirs(req); err != nil {
+		return false, err
+	}
+	repos, err := e.store.ListRepos(ctx, req.ID)
+	if err != nil {
+		return false, err
+	}
+	var b strings.Builder
+	b.WriteString("# 发布草案\n\n")
+	b.WriteString(fmt.Sprintf("- 需求：%s\n- 分支：%s\n\n", req.Name, req.BranchName))
+	b.WriteString("## 逐仓动作\n\n")
+	for _, repo := range repos {
+		target := e.cfg.TargetBranch(repo.ServiceName)
+		b.WriteString(fmt.Sprintf("### %s\n\n", repo.ServiceName))
+		if repo.BaseCommit != "" {
+			dir := repo.LocalPath
+			if dir == "" {
+				dir = filepath.Join(req.WorkspacePath, repo.ServiceName)
+			}
+			if stat, err := e.git.DiffStat(ctx, dir, repo.BaseCommit); err == nil && strings.TrimSpace(stat) != "" {
+				b.WriteString("```\n" + stat + "\n```\n\n")
+			}
+		}
+		b.WriteString(fmt.Sprintf("- 提交：`git add -A && git commit -m \"%s\"`\n", req.Name))
+		b.WriteString(fmt.Sprintf("- 推送：`git push origin %s`\n", req.BranchName))
+		if target != "" && target != constant.MasterBranch {
+			b.WriteString(fmt.Sprintf("- 合并：`git checkout %s && git merge --no-ff %s && git push origin %s`\n", target, req.BranchName, target))
+		} else {
+			b.WriteString("- 合并：未配置测试分支映射，需要人工指定\n")
+		}
+		b.WriteString("\n")
+	}
+	b.WriteString("## 发布\n\n")
+	b.WriteString("- 测试环境：使用 `/cd-dev` 生成参数并人工确认后执行\n")
+	b.WriteString("- 生产环境：**红线禁止**，本工具只生成草案\n")
+	path := filepath.Join(e.docsDir(req), "发布草案.md")
+	if err := os.WriteFile(path, []byte(b.String()), 0o644); err != nil {
+		return false, errs.Newf(errs.CodeInternal, "写入发布草案失败: %v", err)
+	}
+	return true, nil
+}
+
+func (e *Engine) executeDeliverActionsLocked(ctx context.Context, req *model.Requirement, st *model.RequirementStep, services []string) error {
+	repos, err := e.store.ListRepos(ctx, req.ID)
+	if err != nil {
+		return err
+	}
+	selected := make(map[string]bool, len(services))
+	for _, s := range services {
+		selected[s] = true
+	}
+	lines := make([]string, 0, len(repos))
+	for _, repo := range repos {
+		if len(selected) > 0 && !selected[repo.ServiceName] {
+			continue
+		}
+		dir := repo.LocalPath
+		if dir == "" {
+			dir = filepath.Join(req.WorkspacePath, repo.ServiceName)
+		}
+		if !e.git.Exists(dir) {
+			return errs.Newf(errs.CodeFailed, "仓库 %s 不存在，无法交付", repo.ServiceName)
+		}
+		dirty, err := e.git.IsDirty(ctx, dir)
+		if err != nil {
+			return err
+		}
+		msg := fmt.Sprintf("%s: %s", req.Category, req.Name)
+		if dirty {
+			if err := e.checkAndAudit(ctx, req, st, "git add -A"); err != nil {
+				return err
+			}
+			if err := e.checkAndAudit(ctx, req, st, "git commit -m "+msg); err != nil {
+				return err
+			}
+			if err := e.git.AddCommit(ctx, dir, msg); err != nil {
+				return err
+			}
+		}
+		if err := e.checkAndAudit(ctx, req, st, "git push origin "+req.BranchName); err != nil {
+			return err
+		}
+		if err := e.git.Push(ctx, dir, req.BranchName); err != nil {
+			return err
+		}
+		target := e.cfg.TargetBranch(repo.ServiceName)
+		if target != "" && target != constant.MasterBranch {
+			if err := e.checkAndAudit(ctx, req, st, "git merge "+req.BranchName+" "+target); err != nil {
+				return err
+			}
+			if err := e.git.CheckoutBranch(ctx, dir, target); err != nil {
+				return err
+			}
+			mergeMsg := fmt.Sprintf("merge %s into %s", req.BranchName, target)
+			if err := e.git.Merge(ctx, dir, req.BranchName, mergeMsg); err != nil {
+				_, _ = e.git.Run(ctx, dir, "merge", "--abort")
+				_ = e.git.Checkout(ctx, dir, req.BranchName)
+				return err
+			}
+			if err := e.checkAndAudit(ctx, req, st, "git push origin "+target); err != nil {
+				return err
+			}
+			if err := e.git.Push(ctx, dir, target); err != nil {
+				return err
+			}
+			if err := e.git.Checkout(ctx, dir, req.BranchName); err != nil {
+				return err
+			}
+			lines = append(lines, fmt.Sprintf("- %s：已推送 %s，已合并到 %s", repo.ServiceName, req.BranchName, target))
+		} else {
+			lines = append(lines, fmt.Sprintf("- %s：已推送 %s，未配置测试分支", repo.ServiceName, req.BranchName))
+		}
+	}
+	record := "# 发布记录\n\n" + strings.Join(lines, "\n") + "\n"
+	path := filepath.Join(e.docsDir(req), "发布记录.md")
+	if err := os.WriteFile(path, []byte(record), 0o644); err != nil {
+		return errs.Newf(errs.CodeInternal, "写入发布记录失败: %v", err)
+	}
+	return nil
+}
+
+func (e *Engine) checkAndAudit(ctx context.Context, req *model.Requirement, st *model.RequirementStep, cmd string) error {
+	g := guard.New(req.WorkspacePath)
+	checkErr := g.CheckCommand(cmd)
+	audit := &model.RedlineAudit{
+		RequirementID: req.ID,
+		StepID:        st.ID,
+		Command:       cmd,
+		Verdict:       "allowed",
+	}
+	if checkErr != nil {
+		audit.Verdict = "denied"
+		audit.Reason = errs.MessageOf(checkErr)
+		e.publishStepEvent(ctx, req.ID, st, constant.EventRedlineDeny, map[string]any{"command": cmd, "reason": audit.Reason})
+	}
+	_ = e.store.AddAudit(ctx, audit)
+	return checkErr
+}
