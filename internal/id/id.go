@@ -29,29 +29,29 @@ func UUID() string {
 	return string(dst)
 }
 
-// Slug keeps ASCII letters/digits, turns separators into dashes.
+// Slug keeps ASCII letters/digits, turns separators into underscores.
 // Chinese names fall back to a timestamped slug so branches stay valid.
 func Slug(name string) string {
 	var b strings.Builder
-	lastDash := false
+	lastSep := false
 	for _, r := range strings.ToLower(strings.TrimSpace(name)) {
 		switch {
 		case (r >= 'a' && r <= 'z') || (r >= '0' && r <= '9'):
 			b.WriteRune(r)
-			lastDash = false
+			lastSep = false
 		case r == '-' || r == '_' || r == '.' || strings.ContainsRune(" \t\n\r", r):
-			if !lastDash && b.Len() > 0 {
-				b.WriteByte('-')
-				lastDash = true
+			if !lastSep && b.Len() > 0 {
+				b.WriteByte('_')
+				lastSep = true
 			}
 		}
 	}
-	out := strings.Trim(b.String(), "-")
+	out := strings.Trim(b.String(), "_")
 	if out == "" {
-		return fmt.Sprintf("req-%d", time.Now().Unix())
+		return fmt.Sprintf("req_%d", time.Now().Unix())
 	}
 	if len(out) > 48 {
-		out = strings.Trim(out[:48], "-")
+		out = strings.Trim(out[:48], "_")
 	}
 	return out
 }

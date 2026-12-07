@@ -149,6 +149,7 @@ func (r *Runner) Run(ctx context.Context, opts Options, emit func(StreamEvent)) 
 		args = append(args, "--session-id", opts.SessionID)
 	}
 	cmd := exec.CommandContext(runCtx, r.Bin, args...)
+	prepareProcess(cmd)
 	cmd.Dir = opts.Workspace
 	stdout, err := cmd.StdoutPipe()
 	if err != nil {

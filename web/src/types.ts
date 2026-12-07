@@ -67,6 +67,8 @@ export interface Detail {
   repos: Repo[]
   artifacts: Artifact[]
   candidates: Candidate[]
+  main_service: string
+  main_docs_path: string
 }
 
 export interface Message {
@@ -104,4 +106,15 @@ export interface CreatePayload {
 export interface ServiceSelection {
   name: string
   clone_url: string
+}
+
+export interface ServiceOption {
+  name: string
+  aliases: string[]
+}
+
+export interface DeleteResult {
+  workspace_path: string
+  workspace_removed: boolean
+  warning?: string
 }

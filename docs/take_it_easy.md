@@ -93,26 +93,27 @@
 
 ## 4. 工作区与目录
 
-每个需求一个目录，**服务仓直接置于需求目录下**（沿用用户确认的结构）：
+每个需求一个目录，**服务仓直接置于需求目录下**（目录名与分支名一致，根目录由 `code_dir` 决定，默认 `~/huya_pilot_code`）：
 
 ```
 ~/take_it_easy/
 ├── take_it_easy.db                  # 全局数据库（所有需求）
-├── config.yaml                      # 全局配置
-└── workspaces/
-    └── requirement1/                # 一个需求
-        ├── acommunity_store_svr/    # 服务仓（直接克隆在此）
-        ├── coupon_svr/
-        ├── docs/
-        │   └── requirement1/        # 本需求全部文档
-        │       ├── 需求描述.md
-        │       ├── 需求解析整理.md
-        │       ├── 需求分析报告.md
-        │       ├── 问答记录.md
-        │       ├── 最小修改半径评审.md
-        │       ├── 拆分/             # 第 7 步拆分出的子文档
-        │       │   ├── 01-目标与范围.md
-        │       │   └── ...
+└── config.yaml                      # 全局配置
+
+~/huya_pilot_code/
+└── feature/zjx_requirement1/        # 一个需求（目录名 = 分支名）
+    ├── acommunity_store_svr/        # 服务仓（直接克隆在此）
+    ├── coupon_svr/
+    ├── docs/
+    │   └── requirement1/            # 本需求全部文档
+    │       ├── 需求描述.md
+    │       ├── 需求解析整理.md
+    │       ├── 需求分析报告.md
+    │       ├── 问答记录.md
+    │       ├── 最小修改半径评审.md
+    │       ├── 拆分/                 # 第 7 步拆分出的子文档
+    │       │   ├── 01-目标与范围.md
+    │       │   └── ...
         │       ├── config/
         │       │   ├── requirement1.sql
         │       │   ├── requirement1_apollo.yaml
@@ -144,7 +145,7 @@
 CREATE TABLE requirements (
   id             INTEGER PRIMARY KEY AUTOINCREMENT,
   name           TEXT DEFAULT '',          -- 需求名称（展示用）
-  slug           TEXT DEFAULT '',          -- 英文短横线，用于分支名与目录
+  slug           TEXT DEFAULT '',          -- 英文下划线，用于分支名与目录
   category       TEXT DEFAULT 'feature',   -- feature | fix
   branch_name    TEXT DEFAULT '',
   workspace_path TEXT DEFAULT '',
@@ -327,13 +328,14 @@ pending → running → succeeded
 
 - 输入：需求名、类型（feature/fix）、服务清单、仓库组地址。
 - 动作：
-  1. 创建 `workspaces/<slug>/`。
+  1. 创建 `<code_dir>/<branch>/`（默认 `~/huya_pilot_code/feature/zjx_<slug>/`）。
   2. 逐仓 `git clone <clone_url>`（SSH，复用本机凭据）。
   3. **新克隆的仓库默认在 master**，直接 `git checkout -b <branch>`。
   4. 若仓库已存在：先 `git checkout master && git pull origin master`，再 `git checkout -b <branch>`；存在未提交变更则中止该仓并提示，不自动 stash。
   5. 记录 `base_commit`。
-- 分支规则：新功能 `feature/zjx_<slug>`；修复 `fix/zjx_<slug>`。`zjx` 为可配置前缀（默认 `zjx`），`slug` 由需求名生成（英文短横线，可手改）。
-- 产物：`requirement_repos` 记录、`docs/requirement1/分支信息.md`（可选）。
+  6. 在主服务（第一个输入的服务）仓库下创建 `docs/<需求名>/`，供人工放入原始需求文档；页面右上角「打开需求目录」可在 Finder 中直接打开该目录。
+- 分支规则：新功能 `feature/zjx_<slug>`；修复 `fix/zjx_<slug>`。`zjx` 为可配置前缀（默认 `zjx`），`slug` 由需求名生成（英文下划线分隔，可手改）。
+- 产物：`requirement_repos` 记录、`docs/requirement1/分支信息.md`（可选）、主服务仓 `docs/<需求名>/`。
 - 关卡：G1。
 
 ### Step 2 — 需求描述转 Markdown
@@ -606,6 +608,8 @@ claude -p "<step prompt>" \
 | GET | `/requirements/{id}` | 详情（含步骤与仓） |
 | POST | `/requirements/{id}/start` | 启动流水线 |
 | POST | `/requirements/{id}/cancel` | 终止 |
+| POST | `/requirements/{id}/delete` | 删除需求（body：{confirm_name}，需与需求名一致；执行中会先强制终止，再删除工作区目录） |
+| POST | `/requirements/{id}/reveal` | 在文件管理器中打开主服务下的需求目录 |
 | POST | `/requirements/{id}/steps/{no}/run` | 执行/重跑（body：{clean_context:bool}） |
 | POST | `/requirements/{id}/steps/{no}/confirm` | 关卡确认（body：{decision, comment}） |
 | POST | `/requirements/{id}/steps/{no}/skip` | 跳过 |
@@ -616,6 +620,7 @@ claude -p "<step prompt>" \
 | POST | `/requirements/{id}/services/suggest` | 生成候选服务 |
 | POST | `/requirements/{id}/services/clone` | 确认 clone（body：服务列表） |
 | GET | `/requirements/{id}/artifacts` | 产物索引 |
+| GET | `/services` | 新建需求的常用服务候选（`common_services` + `services`） |
 | GET/PATCH | `/settings` | 全局配置（前缀、并发、超时、分支映射） |
 
 SSE 事件类型：`requirement.updated`、`step.started`、`step.log`、`step.tool`、`step.gate`、`step.finished`、`step.failed`、`message.created`、`artifact.created`、`redline.denied`。
@@ -748,5 +753,5 @@ SSE 事件类型：`requirement.updated`、`step.started`、`step.log`、`step.t
 | 8 | 不合并 master、不发布生产；测试环境发布需确认 |
 | 9 | TDD/SDD 由 Agent 推荐、人拍板 |
 | 10 | 监控方案每次询问，默认 b |
-| 11 | 需求文档放 workspace 的 docs 下，不污染业务仓 |
+| 11 | 需求文档放 workspace 的 docs 下；另在主服务仓 `docs/<需求名>/` 建空目录，供人工放入原始需求文档 |
 | 12 | 本机安装 Node LTS，前端 Vue 3 + Vite |

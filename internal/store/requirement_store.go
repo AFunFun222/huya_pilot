@@ -130,6 +130,67 @@ func (s *Store) SetMonitorPlan(ctx context.Context, id int64, plan string) error
 	return ensureAffected(res, 1)
 }
 
+// DeleteRequirement removes a requirement and all its related rows in one transaction.
+func (s *Store) DeleteRequirement(ctx context.Context, id int64) error {
+	tx, err := s.db.BeginTx(ctx, nil)
+	if err != nil {
+		return errs.Newf(errs.CodeInternal, "开启事务失败: %v", err)
+	}
+	defer func() { _ = tx.Rollback() }()
+	if err := deleteRequirementRows(ctx, tx, id); err != nil {
+		return err
+	}
+	res, err := tx.ExecContext(ctx, `DELETE FROM requirements WHERE id=?`, id)
+	if err != nil {
+		return errs.Newf(errs.CodeInternal, "删除需求失败: %v", err)
+	}
+	if err := ensureAffected(res, 1); err != nil {
+		return err
+	}
+	if err := tx.Commit(); err != nil {
+		return errs.Newf(errs.CodeInternal, "提交删除失败: %v", err)
+	}
+	return nil
+}
+
+func deleteRequirementRows(ctx context.Context, tx *sql.Tx, id int64) error {
+	if err := deleteByRequirement(ctx, tx, "requirement_repos", id); err != nil {
+		return err
+	}
+	if err := deleteByRequirement(ctx, tx, "requirement_steps", id); err != nil {
+		return err
+	}
+	if err := deleteByRequirement(ctx, tx, "agent_sessions", id); err != nil {
+		return err
+	}
+	if err := deleteByRequirement(ctx, tx, "step_events", id); err != nil {
+		return err
+	}
+	if err := deleteByRequirement(ctx, tx, "messages", id); err != nil {
+		return err
+	}
+	if err := deleteByRequirement(ctx, tx, "documents", id); err != nil {
+		return err
+	}
+	if err := deleteByRequirement(ctx, tx, "artifacts", id); err != nil {
+		return err
+	}
+	if err := deleteByRequirement(ctx, tx, "service_candidates", id); err != nil {
+		return err
+	}
+	if err := deleteByRequirement(ctx, tx, "redline_audits", id); err != nil {
+		return err
+	}
+	return nil
+}
+
+func deleteByRequirement(ctx context.Context, tx *sql.Tx, table string, id int64) error {
+	if _, err := tx.ExecContext(ctx, `DELETE FROM `+table+` WHERE requirement_id=?`, id); err != nil {
+		return errs.Newf(errs.CodeInternal, "删除 %s 关联记录失败: %v", table, err)
+	}
+	return nil
+}
+
 func placeholders(n int) string {
 	if n <= 0 {
 		return ""

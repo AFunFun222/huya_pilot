@@ -1,6 +1,7 @@
 <script setup lang="ts">
-import { reactive, ref } from 'vue'
-import type { CreatePayload } from '../types'
+import { computed, onMounted, reactive, ref } from 'vue'
+import { api } from '../api'
+import type { CreatePayload, ServiceOption } from '../types'
 
 const props = defineProps<{
   busy: boolean
@@ -16,8 +17,55 @@ const form = reactive({
   name: '',
   category: 'feature',
 })
-const servicesText = ref('')
 const localError = ref('')
+const options = ref<ServiceOption[]>([])
+const selected = ref<string[]>([])
+const query = ref('')
+const open = ref(false)
+
+const suggestions = computed(() => {
+  const q = query.value.trim().toLowerCase()
+  const pool = options.value.filter((o) => !selected.value.includes(o.name))
+  if (!q) return pool.slice(0, 8)
+  return pool
+    .filter((o) => {
+      const aliases = o.aliases || []
+      return o.name.toLowerCase().includes(q) || aliases.some((a) => a.toLowerCase().includes(q))
+    })
+    .slice(0, 8)
+})
+
+onMounted(async () => {
+  try {
+    options.value = await api.listServices()
+  } catch {
+    /* 目录不可用时仍允许手动输入 */
+  }
+})
+
+function add(name: string) {
+  const trimmed = name.trim()
+  if (!trimmed) return
+  for (const part of trimmed.split(/[\s,，、]+/)) {
+    if (part && !selected.value.includes(part)) selected.value.push(part)
+  }
+  query.value = ''
+}
+
+function addTyped() {
+  const q = query.value.trim()
+  if (!q) return
+  const exact = options.value.find(
+    (o) =>
+      o.name.toLowerCase() === q.toLowerCase() ||
+      (o.aliases || []).some((a) => a.toLowerCase() === q.toLowerCase()),
+  )
+  add(exact ? exact.name : q)
+}
+
+function remove(name: string) {
+  selected.value = selected.value.filter((n) => n !== name)
+}
 
 function submit() {
   const name = form.name.trim()
@@ -25,12 +73,9 @@ function submit() {
     localError.value = '请填写需求名称'
     return
   }
-  const services = servicesText.value
-    .split(/[\s,，、]+/)
-    .map((s) => s.trim())
-    .filter(Boolean)
+  if (query.value.trim()) addTyped()
   localError.value = ''
-  emit('submit', { name, category: form.category, services })
+  emit('submit', { name, category: form.category, services: selected.value.slice() })
 }
 </script>
 
@@ -58,13 +103,39 @@ function submit() {
 
       <div class="field">
         <label>服务列表</label>
-        <textarea
-          v-model="servicesText"
-          rows="3"
-          placeholder="acommunity_store_svr, coupon_svr"
-        ></textarea>
+        <div v-if="selected.length" class="svc-selected">
+          <span v-for="s in selected" :key="s" class="svc-chip">
+            {{ s }}
+            <button type="button" title="移除" @click="remove(s)">×</button>
+          </span>
+        </div>
+        <div class="svc-search">
+          <input
+            v-model="query"
+            placeholder="搜索常用服务，回车添加；也可直接输入服务名"
+            @focus="open = true"
+            @blur="open = false"
+            @keydown.enter.prevent="addTyped"
+            @keydown.esc="open = false"
+          />
+          <div v-if="open && suggestions.length" class="svc-suggest">
+            <div
+              v-for="o in suggestions"
+              :key="o.name"
+              class="svc-option"
+              @mousedown.prevent="add(o.name)"
+            >
+              <span>{{ o.name }}</span>
+              <small v-if="o.aliases?.length">{{ o.aliases.join(' / ') }}</small>
+            </div>
+          </div>
+          <div v-else-if="open && query.trim()" class="svc-suggest">
+            <div class="svc-empty">没有匹配的常用服务，回车添加「{{ query.trim() }}」</div>
+          </div>
+        </div>
         <div class="field-hint">
-          用逗号、空格或换行分隔。系统先查配置目录，再按 <code>service_search_groups</code> 搜索仓库；找不到会在第一步提示。
+          常用服务来自 config.yaml 的 <code>common_services</code>，别名可在 <code>services</code> 中配置；
+          支持逗号分隔一次添加多个。
         </div>
       </div>
 

@@ -14,6 +14,7 @@ import (
 	"take_it_easy/internal/constant"
 	"take_it_easy/internal/errs"
 	"take_it_easy/internal/handler"
+	cathandler "take_it_easy/internal/handler/catalog"
 	reqhandler "take_it_easy/internal/handler/requirement"
 	sethandler "take_it_easy/internal/handler/setting"
 	"take_it_easy/internal/model"
@@ -41,6 +42,7 @@ func (s *Server) routes() {
 	s.mux.HandleFunc("GET /api/requirements/{id}", s.getRequirement)
 	s.mux.HandleFunc("POST /api/requirements/{id}/start", s.startRequirement)
 	s.mux.HandleFunc("POST /api/requirements/{id}/cancel", s.cancelRequirement)
+	s.mux.HandleFunc("POST /api/requirements/{id}/delete", s.deleteRequirement)
 	s.mux.HandleFunc("POST /api/requirements/{id}/steps/{no}/run", s.runStep)
 	s.mux.HandleFunc("POST /api/requirements/{id}/steps/{no}/confirm", s.confirmStep)
 	s.mux.HandleFunc("POST /api/requirements/{id}/steps/{no}/skip", s.skipStep)
@@ -50,9 +52,11 @@ func (s *Server) routes() {
 	s.mux.HandleFunc("POST /api/requirements/{id}/services/suggest", s.suggestServices)
 	s.mux.HandleFunc("POST /api/requirements/{id}/services/clone", s.cloneServices)
 	s.mux.HandleFunc("GET /api/requirements/{id}/artifacts", s.listArtifacts)
+	s.mux.HandleFunc("POST /api/requirements/{id}/reveal", s.revealRequirement)
 	s.mux.HandleFunc("GET /api/requirements/{id}/events", s.handleEvents)
 	s.mux.HandleFunc("GET /api/settings", s.getSettings)
 	s.mux.HandleFunc("PATCH /api/settings", s.updateSettings)
+	s.mux.HandleFunc("GET /api/services", s.listServices)
 	s.mux.Handle("/", web.Handler())
 }
 
@@ -120,6 +124,24 @@ func (s *Server) cancelRequirement(w http.ResponseWriter, r *http.Request) {
 	req := &reqhandler.CancelReq{ID: pathID(r)}
 	rsp := &reqhandler.CancelRsp{}
 	h := reqhandler.NewCancel(req, rsp, s.deps)
+	if err := basics.HandlerRequest(r.Context(), h); err != nil {
+		handler.WriteError(w, err)
+		return
+	}
+	handler.WriteOK(w, rsp)
+}
+
+func (s *Server) deleteRequirement(w http.ResponseWriter, r *http.Request) {
+	var body struct {
+		ConfirmName string `json:"confirm_name"`
+	}
+	if err := handler.Bind(r, &body); err != nil {
+		handler.WriteError(w, err)
+		return
+	}
+	req := &reqhandler.DeleteReq{ID: pathID(r), ConfirmName: body.ConfirmName}
+	rsp := &reqhandler.DeleteRsp{}
+	h := reqhandler.NewDelete(req, rsp, s.deps)
 	if err := basics.HandlerRequest(r.Context(), h); err != nil {
 		handler.WriteError(w, err)
 		return
@@ -255,6 +277,28 @@ func (s *Server) listArtifacts(w http.ResponseWriter, r *http.Request) {
 	req := &reqhandler.ArtifactsReq{ID: pathID(r)}
 	rsp := &reqhandler.ArtifactsRsp{}
 	h := reqhandler.NewArtifacts(req, rsp, s.deps)
+	if err := basics.HandlerRequest(r.Context(), h); err != nil {
+		handler.WriteError(w, err)
+		return
+	}
+	handler.WriteOK(w, rsp)
+}
+
+func (s *Server) revealRequirement(w http.ResponseWriter, r *http.Request) {
+	req := &reqhandler.RevealReq{ID: pathID(r)}
+	rsp := &reqhandler.RevealRsp{}
+	h := reqhandler.NewReveal(req, rsp, s.deps)
+	if err := basics.HandlerRequest(r.Context(), h); err != nil {
+		handler.WriteError(w, err)
+		return
+	}
+	handler.WriteOK(w, rsp)
+}
+
+func (s *Server) listServices(w http.ResponseWriter, r *http.Request) {
+	req := &cathandler.ListReq{}
+	rsp := &cathandler.ListRsp{}
+	h := cathandler.NewList(req, rsp, s.deps)
 	if err := basics.HandlerRequest(r.Context(), h); err != nil {
 		handler.WriteError(w, err)
 		return

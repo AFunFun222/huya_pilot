@@ -107,6 +107,13 @@ func (e *Engine) runBranch(ctx context.Context, req *model.Requirement, st *mode
 	if err := e.writeBranchDoc(req, branch, lines); err != nil {
 		return false, err
 	}
+	docsPath, mainRepo, err := EnsureMainDocsDir(req, repos)
+	if err != nil {
+		return false, err
+	}
+	e.addMessage(ctx, req.ID, constant.RoleAssistant, constant.MsgKindText,
+		fmt.Sprintf("主服务 %s 的需求目录已创建：%s\n\n可点击页面右上角「打开需求目录」，把需求文档移入该文件夹。",
+			mainRepo.ServiceName, docsPath), constant.StepBranch)
 	return true, nil
 }
 

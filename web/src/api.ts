@@ -2,9 +2,11 @@ import type {
   Artifact,
   Candidate,
   CreatePayload,
+  DeleteResult,
   Detail,
   Message,
   Requirement,
+  ServiceOption,
   ServiceSelection,
   Step,
   StreamEvent,
@@ -37,6 +39,9 @@ export const api = {
   listRequirements(group = 'all'): Promise<Requirement[]> {
     return request<{ requirements: Requirement[] }>(`/requirements?group=${group}`).then((d) => d.requirements)
   },
+  listServices(): Promise<ServiceOption[]> {
+    return request<{ services: ServiceOption[] }>('/services').then((d) => d.services)
+  },
   create(payload: CreatePayload): Promise<Requirement> {
     return request<{ requirement: Requirement }>('/requirements', {
       method: 'POST',
@@ -51,6 +56,12 @@ export const api = {
   },
   cancel(id: number): Promise<void> {
     return request<void>(`/requirements/${id}/cancel`, { method: 'POST' })
+  },
+  deleteRequirement(id: number, confirmName: string): Promise<DeleteResult> {
+    return request<DeleteResult>(`/requirements/${id}/delete`, {
+      method: 'POST',
+      body: JSON.stringify({ confirm_name: confirmName }),
+    })
   },
   runStep(id: number, stepNo: number, cleanContext = false): Promise<void> {
     return request<void>(`/requirements/${id}/steps/${stepNo}/run`, {
@@ -86,6 +97,9 @@ export const api = {
       method: 'POST',
       body: JSON.stringify({ services }),
     })
+  },
+  revealDocs(id: number): Promise<{ path: string }> {
+    return request<{ path: string }>(`/requirements/${id}/reveal`, { method: 'POST' })
   },
   artifacts(id: number): Promise<{ artifacts: Artifact[]; documents: unknown[] }> {
     return request<{ artifacts: Artifact[]; documents: unknown[] }>(`/requirements/${id}/artifacts`)

@@ -16,7 +16,7 @@ import (
 // GenerateSlug asks claude for an English branch suffix and falls back to pinyin.
 func (e *Engine) GenerateSlug(ctx context.Context, name string) string {
 	fallback := pinyinSlug(name)
-	prompt := fmt.Sprintf("把下面的需求名称翻译成一个英文小写短横线分支名，最多 30 个字符。只输出结果本身：不要引号、不要解释、不要包含 feature/、fix/、zjx_。需求名称：%s", name)
+	prompt := fmt.Sprintf("把下面的需求名称翻译成一个英文小写、单词之间用下划线分隔的分支名，最多 30 个字符。只输出结果本身：不要引号、不要解释、不要包含 feature/、fix/、zjx_。需求名称：%s", name)
 	runCtx, cancel := context.WithTimeout(ctx, time.Duration(constant.SlugGenTimeoutSec)*time.Second)
 	defer cancel()
 	res, err := e.runner.Run(runCtx, claude.Options{
@@ -37,7 +37,7 @@ func pinyinSlug(name string) string {
 		return id.Slug(name)
 	}
 	parts := pinyin.LazyPinyin(name, pinyin.NewArgs())
-	if s := sanitizeSlug(strings.Join(parts, "-")); s != "" {
+	if s := sanitizeSlug(strings.Join(parts, "_")); s != "" {
 		return s
 	}
 	return id.Slug(name)
@@ -64,23 +64,23 @@ func sanitizeSlug(raw string) string {
 func sanitizeLine(line string) string {
 	line = strings.ToLower(strings.TrimSpace(line))
 	var b strings.Builder
-	lastDash := false
+	lastSep := false
 	for _, r := range line {
 		switch {
 		case (r >= 'a' && r <= 'z') || (r >= '0' && r <= '9'):
 			b.WriteRune(r)
-			lastDash = false
-		case !lastDash && b.Len() > 0:
-			b.WriteByte('-')
-			lastDash = true
+			lastSep = false
+		case !lastSep && b.Len() > 0:
+			b.WriteByte('_')
+			lastSep = true
 		}
 	}
-	out := strings.Trim(b.String(), "-")
-	for _, prefix := range []string{"feature-", "fix-", "zjx-"} {
+	out := strings.Trim(b.String(), "_")
+	for _, prefix := range []string{"feature_", "feature-", "fix_", "fix-", "zjx_", "zjx-"} {
 		out = strings.TrimPrefix(out, prefix)
 	}
 	if len(out) > constant.SlugMaxLen {
-		out = strings.Trim(out[:constant.SlugMaxLen], "-")
+		out = strings.Trim(out[:constant.SlugMaxLen], "_")
 	}
 	return out
 }

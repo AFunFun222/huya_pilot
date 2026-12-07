@@ -5,6 +5,7 @@ import StepBar from './components/StepBar.vue'
 import ChatPanel from './components/ChatPanel.vue'
 import ExecutionDrawer from './components/ExecutionDrawer.vue'
 import NewRequirementDialog from './components/NewRequirementDialog.vue'
+import DeleteRequirementDialog from './components/DeleteRequirementDialog.vue'
 import ServicePicker from './components/ServicePicker.vue'
 import WelcomePanel from './components/WelcomePanel.vue'
 import { api } from './api'
@@ -18,6 +19,7 @@ const events = ref<StreamEvent[]>([])
 const error = ref('')
 const acting = ref(false)
 const showNew = ref(false)
+const showDelete = ref(false)
 const showPicker = ref(false)
 const drawerOpen = ref(false)
 const drawerStep = ref(0)
@@ -46,6 +48,12 @@ const startLabel = computed(() => {
   const s = detail.value?.requirement.status
   return s === 'draft' || !detail.value?.requirement.current_step ? '开始流程' : '继续执行'
 })
+const mainDocsReady = computed(() => detail.value?.repos[0]?.branch_status === 'created')
+const mainDocsTitle = computed(() =>
+  mainDocsReady.value
+    ? `在 Finder 中显示：${detail.value?.main_docs_path || ''}`
+    : '第 1 步创建分支后可打开主服务的需求目录',
+)
 
 async function refreshList() {
   requirements.value = await api.listRequirements('all')
@@ -105,6 +113,7 @@ async function selectRequirement(id: number) {
   selectedId.value = id
   drawerOpen.value = false
   showPicker.value = false
+  showDelete.value = false
   events.value = []
   error.value = ''
   connect(id)
@@ -154,6 +163,29 @@ async function cancel() {
   })
 }
 
+function openDelete() {
+  error.value = ''
+  showDelete.value = true
+}
+
+async function deleteRequirement(confirmName: string) {
+  if (!selectedId.value) return
+  const id = selectedId.value
+  await withAction(async () => {
+    const res = await api.deleteRequirement(id, confirmName)
+    showDelete.value = false
+    closeStream()
+    selectedId.value = null
+    detail.value = null
+    messages.value = []
+    events.value = []
+    await refreshList()
+    const next = active.value[0] || history.value[0]
+    if (next) await selectRequirement(next.id)
+    if (res.warning) error.value = res.warning
+  })
+}
+
 async function send(text: string) {
   if (!selectedId.value) return
   await withAction(async () => {
@@ -183,6 +215,13 @@ async function onServicesConfirmed() {
   showPicker.value = false
   await withAction(async () => {
     await Promise.all([refreshDetail(), refreshList()])
+  })
+}
+
+async function revealDocs() {
+  if (!selectedId.value) return
+  await withAction(async () => {
+    await api.revealDocs(selectedId.value as number)
   })
 }
 
@@ -242,6 +281,15 @@ onBeforeUnmount(closeStream)
           </div>
         </div>
         <div class="topbar-actions">
+          <button
+            v-if="detail.repos.length"
+            class="btn ghost"
+            :disabled="acting || !mainDocsReady"
+            :title="mainDocsTitle"
+            @click="revealDocs"
+          >
+            打开需求目录
+          </button>
           <button class="btn ghost" @click="showPicker = true">服务</button>
           <button class="btn" @click="openDrawer(detail.requirement.current_step)">执行详情</button>
           <button class="btn primary" :disabled="acting || !canStart" @click="start">{{ startLabel }}</button>
@@ -252,6 +300,14 @@ onBeforeUnmount(closeStream)
             @click="cancel"
           >
             终止
+          </button>
+          <button
+            class="btn danger"
+            :disabled="acting"
+            title="删除需求及其工作区，执行中会先强制终止流程"
+            @click="openDelete"
+          >
+            删除
           </button>
         </div>
       </header>
@@ -289,6 +345,17 @@ onBeforeUnmount(closeStream)
       :error="error"
       @close="showNew = false"
       @submit="createRequirement"
+    />
+
+    <DeleteRequirementDialog
+      v-if="showDelete && detail"
+      :name="detail.requirement.name"
+      :branch="detail.requirement.branch_name"
+      :workspace="detail.requirement.workspace_path"
+      :busy="acting"
+      :error="error"
+      @close="showDelete = false"
+      @submit="deleteRequirement"
     />
 
     <ServicePicker

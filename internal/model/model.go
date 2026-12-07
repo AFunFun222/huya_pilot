@@ -122,9 +122,11 @@ type Setting struct {
 }
 
 type Detail struct {
-	Requirement *Requirement        `json:"requirement"`
-	Steps       []*RequirementStep  `json:"steps"`
-	Repos       []*RequirementRepo  `json:"repos"`
-	Artifacts   []*Artifact         `json:"artifacts"`
-	Candidates  []*ServiceCandidate `json:"candidates"`
+	Requirement  *Requirement        `json:"requirement"`
+	Steps        []*RequirementStep  `json:"steps"`
+	Repos        []*RequirementRepo  `json:"repos"`
+	Artifacts    []*Artifact         `json:"artifacts"`
+	Candidates   []*ServiceCandidate `json:"candidates"`
+	MainService  string              `json:"main_service"`
+	MainDocsPath string              `json:"main_docs_path"`
 }

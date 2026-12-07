@@ -11,6 +11,7 @@ import (
 
 	"take_it_easy/internal/constant"
 	"take_it_easy/internal/errs"
+	"take_it_easy/internal/flow"
 	"take_it_easy/internal/handler"
 	"take_it_easy/internal/id"
 	"take_it_easy/internal/model"
@@ -79,17 +80,17 @@ func (h *Create) Do(ctx context.Context) error {
 		if existing == nil {
 			break
 		}
-		slug = fmt.Sprintf("%s-%s", base, gconv.String(i))
-	}
-	workspace := filepath.Join(h.deps.Config.WorkspacesDir(), slug)
-	if err := os.MkdirAll(workspace, 0o755); err != nil {
-		return errs.Newf(errs.CodeInternal, "创建工作区失败: %v", err)
+		slug = fmt.Sprintf("%s_%s", base, gconv.String(i))
 	}
 	prefix := constant.BranchFeaturePrefix
 	if h.req.Category == constant.CategoryFix {
 		prefix = constant.BranchFixPrefix
 	}
 	branch := fmt.Sprintf("%s/%s_%s", prefix, h.deps.Config.BranchPrefix, slug)
+	workspace := filepath.Join(h.deps.Config.CodeRoot(), branch)
+	if err := os.MkdirAll(workspace, constant.DirPerm); err != nil {
+		return errs.Newf(errs.CodeInternal, "创建工作区失败: %v", err)
+	}
 	groupURL := h.req.RepoGroupURL
 	if groupURL == "" {
 		groupURL = h.deps.Config.RepoGroupURL
@@ -280,6 +281,10 @@ func (h *Get) Do(ctx context.Context) error {
 		return err
 	}
 	h.rsp.Detail = &model.Detail{Requirement: r, Steps: steps, Repos: repos, Artifacts: artifacts, Candidates: candidates}
+	if len(repos) > 0 {
+		h.rsp.Detail.MainService = repos[0].ServiceName
+		h.rsp.Detail.MainDocsPath = flow.MainDocsDir(r.Name, repos[0])
+	}
 	return nil
 }
 

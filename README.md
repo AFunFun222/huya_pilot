@@ -28,8 +28,9 @@ internal/handler/           API handler（Before-Do-After）
 internal/server/            HTTP 路由、SSE、静态资源
 internal/web/               前端产物 embed
 web/                        Vue 3 + Vite 前端源码
-workspaces/                 运行时生成（已 gitignore）
 ```
+
+需求代码不放进仓库，统一克隆到 `code_dir`（默认 `~/huya_pilot_code`）。
 
 ## 环境要求
 
@@ -65,6 +66,7 @@ go run ./cmd/server
 bind: 127.0.0.1
 port: 8787
 data_dir: ~/take_it_easy
+code_dir: ~/huya_pilot_code
 claude_bin: claude
 branch_prefix: zjx
 concurrency: 2
@@ -79,6 +81,7 @@ gitlab_api_url: https://git.huya.info/api/v4
 service_search_groups: [community/server, server/GoServer]
 branch_targets:
   acommunity_store_svr: feature/new-test
+common_services: [acommunity_store_svr, coupon_svr, acommunity_user]
 services:
   - name: acommunity_store_svr
     group: community/server
@@ -88,10 +91,10 @@ services:
     aliases: [coupon, 优惠券]
 ```
 
-工作区布局：
+工作区布局（目录名与分支名一致）：
 
 ```
-~/take_it_easy/workspaces/<需求slug>/
+~/huya_pilot_code/feature/zjx_<需求slug>/
   acommunity_store_svr/      # 服务仓直接放在这里
   coupon_svr/
   docs/<需求名称>/           # 全部文档与产物
@@ -101,13 +104,14 @@ services:
 
 ## 使用流程
 
-1. 新建需求：填写名称、类型（feature/fix）、服务名（逗号或空格分隔，如 `acommunity_store_svr, coupon_svr`）。
-2. 系统自动生成分支短名（AI 生成，失败时回退拼音）与 `feature/zjx_*` / `fix/zjx_*` 分支，并登记服务；未知服务会在第一步按 `service_search_groups` 自动搜索仓库地址。
+1. 新建需求：填写名称、类型（feature/fix）、服务名。服务输入框支持对常用服务做模糊搜索（来自 `config.yaml` 的 `common_services`，别名来自 `services`），点击候选或回车添加，也支持直接输入未配置的服务名与逗号分隔批量添加。
+2. 系统自动生成分支短名（AI 生成，失败时回退拼音，单词之间用 `_` 分隔）与 `feature/zjx_*` / `fix/zjx_*` 分支，代码目录固定为 `<code_dir>/<分支名>`；并登记服务，未知服务会在第一步按 `service_search_groups` 自动搜索仓库地址。第一步还会在主服务（第一个输入的服务）仓库的 `docs/<需求名>/` 下创建需求目录，可在页面右上方点击「打开需求目录」直接在 Finder 中打开，把需求文档移入该文件夹。
 3. 点击「开始流程」，12 步依次执行；遇到关卡停在对话里等待确认。
 4. 「执行详情」抽屉可看实时事件、工具调用、原始输出与产物；支持单步重跑 / 干净上下文重跑。
 5. 第 5 步是交互式问答：在输入框回答 Agent 追问，问答结束后在确认框填 `tdd` 或 `sdd` 再确认。
 6. 第 12 步在确认框填 `a` 或 `b` 选择监控方案，生成 Prompt 与 HTML 报告模板。
 7. 需要补服务时，点右上角「服务」，系统会给出候选与证据。
+8. 删除需求：点右上角「删除」，弹窗中输入完整需求名确认后，会移除该需求在项目中的全部记录，并删除 `<code_dir>/<分支名>` 工作区目录（含已克隆的服务仓）。若流程正在执行，会先强制终止相关进程再删除。
 
 ## 红线
 

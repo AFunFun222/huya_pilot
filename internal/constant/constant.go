@@ -7,6 +7,7 @@ const (
 	DefaultBind               = "127.0.0.1"
 	DefaultPort               = 8787
 	DefaultDataDir            = "~/take_it_easy"
+	DefaultCodeDir            = "~/huya_pilot_code"
 	DefaultBranchPrefix       = "zjx"
 	DefaultConcurrency        = 2
 	DefaultStepTimeoutMinutes = 60
@@ -99,12 +100,16 @@ const (
 	BranchFeaturePrefix = "feature"
 	BranchFixPrefix     = "fix"
 
-	WorkspacesDirName = "workspaces"
-	DocsDirName       = "docs"
-	LogsDirName       = "logs"
-	ClaudeDirName     = ".claude"
-	GuardFileName     = "guard.sh"
-	SettingsFileName  = "settings.json"
+	DocsDirName      = "docs"
+	LogsDirName      = "logs"
+	ClaudeDirName    = ".claude"
+	GuardFileName    = "guard.sh"
+	SettingsFileName = "settings.json"
+
+	// LegacyWorkspacesDirName is the old workspace root under data_dir.
+	LegacyWorkspacesDirName = "workspaces"
+
+	DirPerm = 0o755
 
 	DocSplitDirName  = "拆分"
 	DocConfigDirName = "config"
@@ -117,6 +122,7 @@ const (
 	ToolInputMaxRunes   = 800
 	SummaryMaxRunes     = 400
 	ProcessKillWaitSec  = 5
+	StopWaitTimeoutSec  = 15
 	SlugGenTimeoutSec   = 10
 	ServiceSearchSec    = 8
 	GitLabSearchSec     = 8
@@ -125,3 +131,39 @@ const (
 	SlugMaxLen          = 40
 	DefaultGitLabAPIURL = "https://git.huya.info/api/v4"
 )
+
+// DefaultCommonServices lists locally cloned services that zhengjingxuan has committed to,
+// ordered by commit count. Override with config.yaml common_services.
+var DefaultCommonServices = []string{
+	"acommunity_store_svr",
+	"coupon_svr",
+	"acommunity_task_svr",
+	"acommunity_user_svr",
+	"acommunity_svr",
+	"vl_recall_service",
+	"acommunity_slow_speed_guarantee",
+	"asdk_svr",
+	"reconciliation_service",
+	"acommunity_aitoken_site_svr",
+	"acommunity_point_svr",
+	"vl_recall_app_detail",
+	"vl_recall_channel",
+	"acommunity_vip_svr",
+	"acommunity_web_push_manager",
+	"acommunity_push_svr",
+	"lucky_draw_svr",
+	"user_info_svr",
+	"search_push_svr",
+	"download_hub_svr",
+	"incr_update_svr",
+	"singtel_svr",
+	"projecta_config_svr",
+	"search_svr",
+	"welfare_centre",
+	"exchange_svr",
+	"app_id_svr",
+	"dynamic_popup_svr",
+	"game_center_svr",
+	"out_api_svr",
+	"third_party_apk_proxy_svr",
+}

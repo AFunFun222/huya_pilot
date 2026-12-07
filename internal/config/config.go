@@ -22,6 +22,7 @@ type Config struct {
 	Bind                string            `yaml:"bind" json:"bind"`
 	Port                int               `yaml:"port" json:"port"`
 	DataDir             string            `yaml:"data_dir" json:"data_dir"`
+	CodeDir             string            `yaml:"code_dir" json:"code_dir"`
 	ClaudeBin           string            `yaml:"claude_bin" json:"claude_bin"`
 	BranchPrefix        string            `yaml:"branch_prefix" json:"branch_prefix"`
 	Concurrency         int               `yaml:"concurrency" json:"concurrency"`
@@ -35,6 +36,7 @@ type Config struct {
 	GitLabAPIURL        string            `yaml:"gitlab_api_url" json:"gitlab_api_url"`
 	GitLabToken         string            `yaml:"gitlab_token" json:"-"`
 	BranchTargets       map[string]string `yaml:"branch_targets" json:"branch_targets"`
+	CommonServices      []string          `yaml:"common_services" json:"common_services"`
 	Services            []Service         `yaml:"services" json:"services"`
 }
 
@@ -43,6 +45,7 @@ func Default(dataDir string) *Config {
 		Bind:               constant.DefaultBind,
 		Port:               constant.DefaultPort,
 		DataDir:            dataDir,
+		CodeDir:            constant.DefaultCodeDir,
 		ClaudeBin:          "claude",
 		BranchPrefix:       constant.DefaultBranchPrefix,
 		Concurrency:        constant.DefaultConcurrency,
@@ -56,6 +59,7 @@ func Default(dataDir string) *Config {
 		BranchTargets: map[string]string{
 			constant.StoreServiceName: constant.DefaultStoreTestBranch,
 		},
+		CommonServices: append([]string(nil), constant.DefaultCommonServices...),
 		Services: []Service{
 			{Name: "acommunity_store_svr", Group: "community/server", Aliases: []string{"store", "商城"}},
 			{Name: "coupon_svr", Group: "server/GoServer", Aliases: []string{"coupon", "优惠券"}},
@@ -129,6 +133,13 @@ func (c *Config) normalize() {
 	if c.Port <= 0 {
 		c.Port = constant.DefaultPort
 	}
+	if strings.TrimSpace(c.CodeDir) == "" {
+		c.CodeDir = constant.DefaultCodeDir
+	}
+	c.CodeDir = ExpandHome(c.CodeDir)
+	if abs, err := filepath.Abs(c.CodeDir); err == nil {
+		c.CodeDir = abs
+	}
 	if c.BranchPrefix == "" {
 		c.BranchPrefix = constant.DefaultBranchPrefix
 	}
@@ -181,7 +192,7 @@ func (c *Config) normalize() {
 }
 
 func (c *Config) ensureDirs() error {
-	for _, dir := range []string{c.DataDir, c.WorkspacesDir()} {
+	for _, dir := range []string{c.DataDir, c.CodeDir} {
 		if err := os.MkdirAll(dir, 0o755); err != nil {
 			return errs.Newf(errs.CodeInternal, "创建目录失败: %v", err)
 		}
@@ -200,8 +211,9 @@ func (c *Config) writeDefault(path string) error {
 	return os.WriteFile(path, raw, 0o644)
 }
 
-func (c *Config) WorkspacesDir() string {
-	return filepath.Join(c.DataDir, constant.WorkspacesDirName)
+// CodeRoot returns the fixed root directory for per-requirement code checkouts.
+func (c *Config) CodeRoot() string {
+	return c.CodeDir
 }
 
 func (c *Config) DBPath() string {

@@ -23,13 +23,14 @@ import (
 )
 
 type Engine struct {
-	cfg    *config.Config
-	store  *store.Store
-	runner *claude.Runner
-	git    *gitx.Client
-	hub    *events.Hub
-	sem    chan struct{}
-	locks  sync.Map
+	cfg     *config.Config
+	store   *store.Store
+	runner  *claude.Runner
+	git     *gitx.Client
+	hub     *events.Hub
+	sem     chan struct{}
+	locks   sync.Map
+	cancels sync.Map
 }
 
 func New(cfg *config.Config, st *store.Store, runner *claude.Runner, git *gitx.Client, hub *events.Hub) *Engine {
@@ -353,6 +354,33 @@ func (e *Engine) Cancel(ctx context.Context, reqID int64) error {
 	return nil
 }
 
+// Stop cancels any running step, marks the requirement aborted, and waits for the loop to exit.
+func (e *Engine) Stop(ctx context.Context, reqID int64) error {
+	if v, ok := e.cancels.Load(reqID); ok {
+		if cancel, ok := v.(context.CancelFunc); ok {
+			cancel()
+		}
+	}
+	if err := e.store.UpdateRequirementStatus(ctx, reqID, constant.ReqStatusAborted); err != nil {
+		return err
+	}
+	waitCtx, cancel := context.WithTimeout(ctx, time.Duration(constant.StopWaitTimeoutSec)*time.Second)
+	defer cancel()
+	mu := e.lockFor(reqID)
+	acquired := make(chan struct{})
+	go func() {
+		mu.Lock()
+		mu.Unlock()
+		close(acquired)
+	}()
+	select {
+	case <-acquired:
+		return nil
+	case <-waitCtx.Done():
+		return errs.New(errs.CodeConflict, "等待流程停止超时，请稍后重试删除")
+	}
+}
+
 func (e *Engine) SendMessage(ctx context.Context, reqID int64, content string) error {
 	content = strings.TrimSpace(content)
 	if content == "" {
@@ -376,6 +404,10 @@ func (e *Engine) SendMessage(ctx context.Context, reqID int64, content string) e
 }
 
 func (e *Engine) executeStepLocked(ctx context.Context, req *model.Requirement, st *model.RequirementStep, clean bool) (bool, error) {
+	ctx, cancel := context.WithCancel(ctx)
+	defer cancel()
+	e.cancels.Store(req.ID, cancel)
+	defer e.cancels.Delete(req.ID)
 	select {
 	case e.sem <- struct{}{}:
 		defer func() { <-e.sem }()
@@ -511,6 +543,10 @@ func (e *Engine) continueGrill(ctx context.Context, reqID int64, userMessage str
 	case <-ctx.Done():
 		return
 	}
+	ctx, cancel := context.WithCancel(ctx)
+	defer cancel()
+	e.cancels.Store(reqID, cancel)
+	defer e.cancels.Delete(reqID)
 	req, err := e.store.GetRequirement(ctx, reqID)
 	if err != nil {
 		return
