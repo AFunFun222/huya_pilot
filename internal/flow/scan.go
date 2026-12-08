@@ -12,7 +12,7 @@ import (
 
 // scanWorkspace indexes documents and config artifacts produced by each step.
 func (e *Engine) scanWorkspace(ctx context.Context, req *model.Requirement) {
-	root := e.docsDir(req)
+	root := e.docsDir(ctx, req)
 	_ = filepath.WalkDir(root, func(path string, d fs.DirEntry, err error) error {
 		if err != nil || d.IsDir() {
 			return nil

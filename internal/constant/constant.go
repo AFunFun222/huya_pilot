@@ -52,10 +52,11 @@ const (
 	RoleAssistant = "assistant"
 	RoleSystem    = "system"
 
-	MsgKindText     = "text"
-	MsgKindGate     = "gate"
-	MsgKindResult   = "result"
-	MsgKindArtifact = "artifact"
+	MsgKindText      = "text"
+	MsgKindGate      = "gate"
+	MsgKindResult    = "result"
+	MsgKindArtifact  = "artifact"
+	MsgKindQuestions = "questions"
 
 	EventLog           = "log"
 	EventTool          = "tool"
@@ -128,6 +129,7 @@ const (
 	GitLabSearchSec     = 8
 	LocalSearchMaxDepth = 5
 	GitLabRespLimit     = 4 << 20
+	DocReadLimit        = 2 << 20
 	SlugMaxLen          = 40
 	DefaultGitLabAPIURL = "https://git.huya.info/api/v4"
 )

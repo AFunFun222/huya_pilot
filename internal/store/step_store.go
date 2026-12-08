@@ -94,6 +94,34 @@ func (s *Store) ResetStep(ctx context.Context, reqID int64, no int) error {
 	return ensureAffected(res, 1)
 }
 
+// ResetStepsFrom clears the target step and every step after it, including their logs.
+func (s *Store) ResetStepsFrom(ctx context.Context, reqID int64, fromStep int) error {
+	tx, err := s.db.BeginTx(ctx, nil)
+	if err != nil {
+		return errs.Newf(errs.CodeInternal, "开启事务失败: %v", err)
+	}
+	defer func() { _ = tx.Rollback() }()
+	res, err := tx.ExecContext(ctx,
+		`UPDATE requirement_steps SET status=?,attempt=0,input_json='{}',output_json='{}',error_msg='',started_at=0,finished_at=0,updated_at=? WHERE requirement_id=? AND step_no>=?`,
+		constant.StepStatusPending, nowUnix(), reqID, fromStep)
+	if err != nil {
+		return errs.Newf(errs.CodeInternal, "回退步骤失败: %v", err)
+	}
+	want := int64(constant.StepTotal - fromStep + 1)
+	if err := ensureAffected(res, want); err != nil {
+		return err
+	}
+	if _, err := tx.ExecContext(ctx,
+		`DELETE FROM step_events WHERE requirement_id=? AND step_id IN (SELECT id FROM requirement_steps WHERE requirement_id=? AND step_no>=?)`,
+		reqID, reqID, fromStep); err != nil {
+		return errs.Newf(errs.CodeInternal, "清理回退步骤日志失败: %v", err)
+	}
+	if err := tx.Commit(); err != nil {
+		return errs.Newf(errs.CodeInternal, "提交回退失败: %v", err)
+	}
+	return nil
+}
+
 func (s *Store) AppendEvent(ctx context.Context, ev *model.StepEvent) error {
 	if ev.Seq == 0 {
 		ev.Seq = time.Now().UnixMilli()

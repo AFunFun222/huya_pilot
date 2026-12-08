@@ -183,3 +183,38 @@ func (h *Skip) Do(ctx context.Context) error {
 func (h *Skip) After(ctx context.Context) error {
 	return nil
 }
+
+type RollbackReq struct {
+	ID     int64 `json:"-"`
+	StepNo int   `json:"-"`
+}
+
+type RollbackRsp struct{}
+
+type Rollback struct {
+	deps *handler.Deps
+	req  *RollbackReq
+	rsp  *RollbackRsp
+}
+
+func NewRollback(req *RollbackReq, rsp *RollbackRsp, deps *handler.Deps) *Rollback {
+	return &Rollback{deps: deps, req: req, rsp: rsp}
+}
+
+func (h *Rollback) Before(ctx context.Context) error {
+	if h.req.ID <= 0 {
+		return errs.New(errs.CodeInvalidParam, "需求 ID 非法")
+	}
+	if h.req.StepNo < constant.StepBranch || h.req.StepNo > constant.StepTotal {
+		return errs.Newf(errs.CodeInvalidParam, "步骤号必须在 %d-%d 之间", constant.StepBranch, constant.StepTotal)
+	}
+	return nil
+}
+
+func (h *Rollback) Do(ctx context.Context) error {
+	return h.deps.Engine.Rollback(ctx, h.req.ID, h.req.StepNo)
+}
+
+func (h *Rollback) After(ctx context.Context) error {
+	return nil
+}

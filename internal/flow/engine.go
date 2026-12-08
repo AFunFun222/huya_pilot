@@ -381,6 +381,41 @@ func (e *Engine) Stop(ctx context.Context, reqID int64) error {
 	}
 }
 
+// Rollback resets the target step and all later steps so the workflow can rerun from there.
+func (e *Engine) Rollback(ctx context.Context, reqID int64, stepNo int) error {
+	if stepNo < constant.StepBranch || stepNo > constant.StepTotal {
+		return errs.Newf(errs.CodeInvalidParam, "步骤号必须在 %d-%d 之间", constant.StepBranch, constant.StepTotal)
+	}
+	mu := e.lockFor(reqID)
+	if !mu.TryLock() {
+		return errs.New(errs.CodeConflict, "流程正在执行中，请等待当前步骤结束")
+	}
+	defer mu.Unlock()
+	req, err := e.store.GetRequirement(ctx, reqID)
+	if err != nil {
+		return err
+	}
+	if req.Status == constant.ReqStatusRunning {
+		return errs.New(errs.CodeConflict, "流程正在执行中，请先终止后再回退")
+	}
+	if stepNo > req.CurrentStep {
+		return errs.Newf(errs.CodeInvalidParam, "只能回退到第 %d 步或更早的步骤", req.CurrentStep)
+	}
+	if err := e.store.EnsureSteps(ctx, reqID); err != nil {
+		return err
+	}
+	if err := e.store.ResetStepsFrom(ctx, reqID, stepNo); err != nil {
+		return err
+	}
+	req.CurrentStep = stepNo
+	req.Status = constant.ReqStatusDraft
+	if err := e.store.UpdateRequirement(ctx, req); err != nil {
+		return err
+	}
+	e.publishRequirement(ctx, reqID)
+	return nil
+}
+
 func (e *Engine) SendMessage(ctx context.Context, reqID int64, content string) error {
 	content = strings.TrimSpace(content)
 	if content == "" {
@@ -487,11 +522,15 @@ func (e *Engine) runClaudeStep(ctx context.Context, req *model.Requirement, st *
 	for _, r := range repos {
 		svcNames = append(svcNames, r.ServiceName)
 	}
+	docsDir := e.docsDir(ctx, req)
+	if err := os.MkdirAll(docsDir, constant.DirPerm); err != nil {
+		return false, errs.Newf(errs.CodeInternal, "创建文档目录失败: %v", err)
+	}
 	p := prompt.Build(st.StepNo, prompt.StepContext{
 		RequirementName: req.Name,
 		Description:     req.Description,
 		Workspace:       req.WorkspacePath,
-		DocsDir:         e.docsDir(req),
+		DocsDir:         docsDir,
 		Services:        svcNames,
 		BranchName:      req.BranchName,
 		DevMode:         req.DevMode,
@@ -524,7 +563,14 @@ func (e *Engine) runClaudeStep(ctx context.Context, req *model.Requirement, st *
 			return false, err
 		}
 	}
-	summary := id.Short(strings.TrimSpace(res.Text), constant.SummaryMaxRunes)
+	resText := res.Text
+	if st.StepNo == constant.StepGrill {
+		if round := extractGrillRound(res.Text); round != nil {
+			e.addGrillQuestions(ctx, req.ID, round)
+			resText = stripGrillBlocks(res.Text)
+		}
+	}
+	summary := id.Short(strings.TrimSpace(resText), constant.SummaryMaxRunes)
 	output, _ := json.Marshal(map[string]string{"summary": summary})
 	st.OutputJSON = string(output)
 	if summary != "" {
@@ -586,12 +632,51 @@ func (e *Engine) continueGrill(ctx context.Context, reqID int64, userMessage str
 		e.addMessage(ctx, reqID, constant.RoleAssistant, constant.MsgKindText, "继续问答失败："+errs.MessageOf(err), st.StepNo)
 		return
 	}
+	advanced := false
 	if res != nil && strings.TrimSpace(res.Text) != "" {
-		e.addMessage(ctx, reqID, constant.RoleAssistant, constant.MsgKindText, res.Text, st.StepNo)
+		round := extractGrillRound(res.Text)
+		if round != nil {
+			e.addGrillQuestions(ctx, reqID, round)
+		}
+		text := devModeMarker.ReplaceAllString(stripGrillBlocks(res.Text), "")
+		if text != "" {
+			e.addMessage(ctx, reqID, constant.RoleAssistant, constant.MsgKindText, text, st.StepNo)
+		}
+		if round == nil {
+			if mode := extractDevMode(res.Text); mode != "" {
+				if err := e.finishGrill(ctx, req, st, mode); err != nil {
+					e.addMessage(ctx, reqID, constant.RoleAssistant, constant.MsgKindText, "自动进入下一步失败："+errs.MessageOf(err), st.StepNo)
+				} else {
+					advanced = true
+				}
+			}
+		}
+	}
+	if advanced {
+		return
 	}
 	st.Status = constant.StepStatusWaitingHuman
 	_ = e.store.UpdateStep(ctx, st)
 	e.setReqStatus(ctx, reqID, constant.ReqStatusWaitingHuman, constant.StepGrill)
+}
+
+// finishGrill marks the grilling step done with the recommended mode and starts the next step.
+func (e *Engine) finishGrill(ctx context.Context, req *model.Requirement, st *model.RequirementStep, mode string) error {
+	st.Status = constant.StepStatusSucceeded
+	st.FinishedAt = now()
+	if err := e.store.UpdateStep(ctx, st); err != nil {
+		return err
+	}
+	req.DevMode = mode
+	req.CurrentStep = constant.StepGrill + 1
+	req.Status = constant.ReqStatusRunning
+	if err := e.store.UpdateRequirement(ctx, req); err != nil {
+		return err
+	}
+	e.publishStepEvent(ctx, req.ID, st, constant.EventStepFinished, map[string]any{"step_no": st.StepNo, "status": st.Status, "dev_mode": mode})
+	e.publishRequirement(ctx, req.ID)
+	go e.runLoop(context.Background(), req.ID)
+	return nil
 }
 
 func (e *Engine) saveStreamEvent(ctx context.Context, req *model.Requirement, st *model.RequirementStep, ev claude.StreamEvent) {
@@ -729,7 +814,18 @@ func (e *Engine) complete(ctx context.Context, req *model.Requirement) {
 	e.publishRequirement(ctx, req.ID)
 }
 
-func (e *Engine) docsDir(req *model.Requirement) string {
+func (e *Engine) docsDir(ctx context.Context, req *model.Requirement) string {
+	repos, err := e.store.ListRepos(ctx, req.ID)
+	if err == nil && len(repos) > 0 {
+		main := repos[0]
+		local := main.LocalPath
+		if local == "" {
+			local = filepath.Join(req.WorkspacePath, main.ServiceName)
+		}
+		if info, statErr := os.Stat(local); statErr == nil && info.IsDir() {
+			return filepath.Join(local, constant.DocsDirName, safeName(req.Name))
+		}
+	}
 	return filepath.Join(req.WorkspacePath, constant.DocsDirName, safeName(req.Name))
 }
 
@@ -749,13 +845,10 @@ func safeName(name string) string {
 func (e *Engine) ensureDirs(req *model.Requirement) error {
 	dirs := []string{
 		req.WorkspacePath,
-		e.docsDir(req),
-		filepath.Join(e.docsDir(req), constant.DocSplitDirName),
-		filepath.Join(e.docsDir(req), constant.DocConfigDirName),
 		filepath.Join(req.WorkspacePath, constant.LogsDirName),
 	}
 	for _, d := range dirs {
-		if err := os.MkdirAll(d, 0o755); err != nil {
+		if err := os.MkdirAll(d, constant.DirPerm); err != nil {
 			return errs.Newf(errs.CodeInternal, "创建目录失败: %v", err)
 		}
 	}

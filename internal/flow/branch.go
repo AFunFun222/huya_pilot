@@ -104,11 +104,11 @@ func (e *Engine) runBranch(ctx context.Context, req *model.Requirement, st *mode
 		}
 		lines = append(lines, fmt.Sprintf("- %s：branch=%s，base=%s", repo.ServiceName, branch, base))
 	}
-	if err := e.writeBranchDoc(req, branch, lines); err != nil {
-		return false, err
-	}
 	docsPath, mainRepo, err := EnsureMainDocsDir(req, repos)
 	if err != nil {
+		return false, err
+	}
+	if err := writeBranchDoc(docsPath, req, branch, lines); err != nil {
 		return false, err
 	}
 	e.addMessage(ctx, req.ID, constant.RoleAssistant, constant.MsgKindText,
@@ -126,8 +126,8 @@ func (e *Engine) checkoutMaster(ctx context.Context, dir string) error {
 	return nil
 }
 
-func (e *Engine) writeBranchDoc(req *model.Requirement, branch string, lines []string) error {
-	path := filepath.Join(e.docsDir(req), "分支信息.md")
+func writeBranchDoc(docsDir string, req *model.Requirement, branch string, lines []string) error {
+	path := filepath.Join(docsDir, "分支信息.md")
 	content := "# 分支信息\n\n" +
 		"- 需求：" + req.Name + "\n" +
 		"- 分支：" + branch + "\n\n" +

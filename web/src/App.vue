@@ -1,15 +1,18 @@
 <script setup lang="ts">
-import { computed, onBeforeUnmount, onMounted, ref } from 'vue'
+import { computed, onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import Sidebar from './components/Sidebar.vue'
 import StepBar from './components/StepBar.vue'
 import ChatPanel from './components/ChatPanel.vue'
 import ExecutionDrawer from './components/ExecutionDrawer.vue'
 import NewRequirementDialog from './components/NewRequirementDialog.vue'
 import DeleteRequirementDialog from './components/DeleteRequirementDialog.vue'
+import DevModeDialog from './components/DevModeDialog.vue'
+import DocumentViewer from './components/DocumentViewer.vue'
+import GrillQuestionsDialog from './components/GrillQuestionsDialog.vue'
 import ServicePicker from './components/ServicePicker.vue'
 import WelcomePanel from './components/WelcomePanel.vue'
 import { api } from './api'
-import type { CreatePayload, Detail, Message, Requirement, StreamEvent } from './types'
+import type { CreatePayload, Detail, GrillRound, Message, Requirement, StreamEvent } from './types'
 
 const requirements = ref<Requirement[]>([])
 const selectedId = ref<number | null>(null)
@@ -20,7 +23,12 @@ const error = ref('')
 const acting = ref(false)
 const showNew = ref(false)
 const showDelete = ref(false)
+const showDocs = ref(false)
+const showDev = ref(false)
 const showPicker = ref(false)
+const grillOpen = ref(false)
+const grillRound = ref<GrillRound | null>(null)
+const lastGrillId = ref(0)
 const drawerOpen = ref(false)
 const drawerStep = ref(0)
 let source: EventSource | null = null
@@ -54,6 +62,38 @@ const mainDocsTitle = computed(() =>
     ? `在 Finder 中显示：${detail.value?.main_docs_path || ''}`
     : '第 1 步创建分支后可打开主服务的需求目录',
 )
+const latestGrill = computed<Message | null>(() => {
+  const idx = messages.value.map((m) => m.kind).lastIndexOf('questions')
+  if (idx < 0) return null
+  if (messages.value.slice(idx + 1).some((m) => m.role === 'user')) return null
+  return messages.value[idx]
+})
+const canAnswer = computed(() => {
+  const d = detail.value
+  if (!d || !latestGrill.value) return false
+  const step = d.steps.find((s) => s.step_no === 5)
+  return d.requirement.current_step === 5 && step?.status === 'waiting_human'
+})
+const canFinishGrill = computed(() => {
+  const d = detail.value
+  if (!d) return false
+  const step = d.steps.find((s) => s.step_no === 5)
+  const hasQuestions = messages.value.some((m) => m.kind === 'questions')
+  return (
+    hasQuestions && !latestGrill.value && d.requirement.current_step === 5 && step?.status === 'waiting_human'
+  )
+})
+const recommendedDevMode = computed(() => {
+  for (let i = messages.value.length - 1; i >= 0; i--) {
+    const m = messages.value[i]
+    if (m.role !== 'assistant') continue
+    const marker = m.content.match(/dev_mode\s*:\s*(tdd|sdd)/i)
+    if (marker) return marker[1].toLowerCase()
+    const hint = m.content.match(/推荐[^。\n]{0,120}?(tdd|sdd)/i)
+    if (hint) return hint[1].toLowerCase()
+  }
+  return detail.value?.requirement.dev_mode || 'sdd'
+})
 
 async function refreshList() {
   requirements.value = await api.listRequirements('all')
@@ -114,6 +154,11 @@ async function selectRequirement(id: number) {
   drawerOpen.value = false
   showPicker.value = false
   showDelete.value = false
+  showDocs.value = false
+  showDev.value = false
+  grillOpen.value = false
+  grillRound.value = null
+  lastGrillId.value = 0
   events.value = []
   error.value = ''
   connect(id)
@@ -194,6 +239,55 @@ async function send(text: string) {
   })
 }
 
+function parseGrill(message: Message): GrillRound | null {
+  try {
+    const round = JSON.parse(message.content) as GrillRound
+    return round && Array.isArray(round.questions) && round.questions.length ? round : null
+  } catch {
+    return null
+  }
+}
+
+function openGrill(message?: Message) {
+  const target = message || latestGrill.value
+  if (!target || !selectedId.value) return
+  const round = parseGrill(target)
+  if (!round) return
+  grillRound.value = round
+  grillOpen.value = true
+  lastGrillId.value = target.id
+}
+
+async function submitGrill(text: string) {
+  if (!selectedId.value) return
+  await withAction(async () => {
+    await api.sendMessage(selectedId.value as number, text)
+    grillOpen.value = false
+    grillRound.value = null
+    await refreshMessages()
+  })
+}
+
+function openDevMode() {
+  error.value = ''
+  showDev.value = true
+}
+
+async function finishGrill(mode: string) {
+  if (!selectedId.value) return
+  await withAction(async () => {
+    await api.confirm(selectedId.value as number, 5, 'approve', mode)
+    showDev.value = false
+    await Promise.all([refreshDetail(), refreshMessages(), refreshList()])
+  })
+}
+
+watch([latestGrill, canAnswer], () => {
+  const message = latestGrill.value
+  if (!message || !canAnswer.value || message.id === lastGrillId.value) return
+  openGrill(message)
+})
+
 async function confirm(step: number, decision: string, comment: string) {
   if (!selectedId.value) return
   await withAction(async () => {
@@ -208,6 +302,17 @@ async function runStep(step: number, clean = false) {
     await api.runStep(selectedId.value as number, step, clean)
     openDrawer(step)
     await refreshDetail()
+  })
+}
+
+async function rollbackStep(step: number) {
+  if (!selectedId.value || !step) return
+  if (!window.confirm(`回退到第 ${step} 步？第 ${step} 步及之后的步骤会重置为未开始。`)) return
+  const id = selectedId.value
+  await withAction(async () => {
+    await api.rollback(id, step)
+    drawerOpen.value = false
+    await Promise.all([refreshDetail(), refreshList()])
   })
 }
 
@@ -291,6 +396,9 @@ onBeforeUnmount(closeStream)
             打开需求目录
           </button>
           <button class="btn ghost" @click="showPicker = true">服务</button>
+          <button v-if="canAnswer" class="btn primary" @click="openGrill()">回答问题</button>
+          <button v-else-if="canFinishGrill" class="btn primary" @click="openDevMode">结束问答</button>
+          <button class="btn ghost" @click="showDocs = true">文档</button>
           <button class="btn" @click="openDrawer(detail.requirement.current_step)">执行详情</button>
           <button class="btn primary" :disabled="acting || !canStart" @click="start">{{ startLabel }}</button>
           <button
@@ -323,6 +431,7 @@ onBeforeUnmount(closeStream)
         @send="send"
         @confirm="confirm"
         @run="runStep"
+        @open-questions="openGrill"
       />
     </main>
 
@@ -337,6 +446,7 @@ onBeforeUnmount(closeStream)
       :step-no="drawerStep"
       @close="drawerOpen = false"
       @run="runStep"
+      @rollback="rollbackStep"
     />
 
     <NewRequirementDialog
@@ -356,6 +466,30 @@ onBeforeUnmount(closeStream)
       :error="error"
       @close="showDelete = false"
       @submit="deleteRequirement"
+    />
+
+    <DocumentViewer
+      v-if="showDocs && selectedId"
+      :requirement-id="selectedId || 0"
+      @close="showDocs = false"
+    />
+
+    <GrillQuestionsDialog
+      v-if="grillOpen && grillRound"
+      :round="grillRound"
+      :busy="acting"
+      :error="error"
+      @close="grillOpen = false"
+      @submit="submitGrill"
+    />
+
+    <DevModeDialog
+      v-if="showDev"
+      :recommended="recommendedDevMode"
+      :busy="acting"
+      :error="error"
+      @close="showDev = false"
+      @submit="finishGrill"
     />
 
     <ServicePicker

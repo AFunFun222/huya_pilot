@@ -4,6 +4,8 @@ import type {
   CreatePayload,
   DeleteResult,
   Detail,
+  Doc,
+  DocumentContent,
   Message,
   Requirement,
   ServiceOption,
@@ -72,6 +74,9 @@ export const api = {
   skipStep(id: number, stepNo: number): Promise<void> {
     return request<void>(`/requirements/${id}/steps/${stepNo}/skip`, { method: 'POST' })
   },
+  rollback(id: number, stepNo: number): Promise<void> {
+    return request<void>(`/requirements/${id}/steps/${stepNo}/rollback`, { method: 'POST' })
+  },
   confirm(id: number, stepNo: number, decision: string, comment = '', services: string[] = []): Promise<void> {
     return request<void>(`/requirements/${id}/steps/${stepNo}/confirm`, {
       method: 'POST',
@@ -101,8 +106,14 @@ export const api = {
   revealDocs(id: number): Promise<{ path: string }> {
     return request<{ path: string }>(`/requirements/${id}/reveal`, { method: 'POST' })
   },
-  artifacts(id: number): Promise<{ artifacts: Artifact[]; documents: unknown[] }> {
-    return request<{ artifacts: Artifact[]; documents: unknown[] }>(`/requirements/${id}/artifacts`)
+  artifacts(id: number): Promise<{ artifacts: Artifact[]; documents: Doc[] }> {
+    return request<{ artifacts: Artifact[]; documents: Doc[] }>(`/requirements/${id}/artifacts`)
+  },
+  documents(id: number): Promise<Doc[]> {
+    return request<{ artifacts: Artifact[]; documents: Doc[] }>(`/requirements/${id}/artifacts`).then((d) => d.documents)
+  },
+  documentContent(id: number, path: string): Promise<DocumentContent> {
+    return request<DocumentContent>(`/requirements/${id}/document?path=${encodeURIComponent(path)}`)
   },
   stepLogs(id: number, stepNo: number, limit = 500): Promise<{ step: Step; events: StreamEvent[] }> {
     return request<{ step: Step; events: RawStepEvent[] }>(

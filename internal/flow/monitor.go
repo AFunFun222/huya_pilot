@@ -26,8 +26,8 @@ func (e *Engine) generateMonitorDoc(ctx context.Context, req *model.Requirement,
 		services = append(services, r.ServiceName)
 	}
 	p := monitorPrompt(req.Name, plan, services)
-	dir := e.docsDir(req)
-	if err := os.MkdirAll(dir, 0o755); err != nil {
+	dir := e.docsDir(ctx, req)
+	if err := os.MkdirAll(dir, constant.DirPerm); err != nil {
 		return errs.Newf(errs.CodeInternal, "创建文档目录失败: %v", err)
 	}
 	md := fmt.Sprintf("# 监控方案\n\n- 方案：%s\n- 需求：%s\n- 服务：%s\n\n## 投喂给线上 Agent 的 Prompt\n\n```text\n%s\n```\n\n## HTML 报告模板\n\n见同目录 监控报告模板.html\n",

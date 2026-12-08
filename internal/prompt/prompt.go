@@ -57,7 +57,7 @@ func Build(step int, c StepContext) string {
 次轮只问「对具体实现的理解」：模块改动、接口与数据结构、迁移、测试策略。
 规则：每轮只问问题并等待用户回答，禁止自问自答；至少完成两轮。
 问答结束后，基于「升级已有功能 or 近乎全新模块」推荐 TDD 或 SDD，并说明理由，等待用户选择。
-把完整问答与推荐写入 %s/问答记录.md。`, c.DocsDir)
+把完整问答与推荐写入 %s/问答记录.md。`, c.DocsDir) + grillQuestionsHint
 	case constant.StepRadius:
 		return header + fmt.Sprintf(`
 任务：重新审查当前实现方案是否满足「最小修改半径」。
@@ -121,5 +121,13 @@ func ChatPrompt(userMessage string) string {
 %s
 ---
 请基于回答继续追问；如果两轮核心问题已经覆盖，给出 TDD/SDD 推荐与理由，并等待用户选择。
-仍然禁止修改代码、禁止 git 写操作。`, userMessage)
+仍然禁止修改代码、禁止 git 写操作。`, userMessage) + grillQuestionsHint
 }
+
+const grillQuestionsHint = "\n每轮追问必须在回复末尾输出一个 fenced json 代码块（只描述本轮问题），结构：\n" +
+	"```json\n" +
+	`{"round":1,"questions":[{"id":"q1","title":"完整的问题","context":"问题的背景、为什么需要确认、会影响什么","recommended":"B","recommend_reason":"推荐 B 的理由","options":[{"key":"A","text":"完整的选项表述","detail":"该选项的具体含义、适用场景与影响"},{"key":"B","text":"完整的选项表述","detail":"该选项的具体含义、适用场景与影响"}],"multiple":false,"allow_other":true}]}` +
+	"\n```\n" +
+	"要求：title 必须是完整、可独立理解的问题，不能只写关键词；context 用 2-4 句说明背景、为什么要问以及不同选择的影响；每个选项的 text 要完整表述方案，detail 说明具体含义、优缺点或影响；每题给出 2-5 个互斥且覆盖主要可能的选项，不要输出「其他」选项，界面会自动补充。" +
+	"每题必须给出 recommended（options 中的某个 key，单选；多选题选最关键的一项）和 recommend_reason（结合需求背景与代码现状说明为什么推荐，1-3 句）；界面会默认选中推荐项并标注。" +
+	"当问答真正结束（不再需要追问）并给出 TDD/SDD 推荐时，在回复末尾单独输出一行：<!--dev_mode:tdd--> 或 <!--dev_mode:sdd-->（取你的推荐），系统会据此自动进入下一步；仍在追问时不要输出该标记。\n"

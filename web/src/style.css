@@ -296,6 +296,53 @@ button {
   color: #111;
 }
 
+.step-live {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  margin-left: 6px;
+  font-size: 10px;
+  color: #2b4bb3;
+}
+
+.spinner {
+  width: 8px;
+  height: 8px;
+  border: 1.5px solid #a9b8e6;
+  border-top-color: #2b4bb3;
+  border-radius: 50%;
+  animation: spin 0.8s linear infinite;
+}
+
+@keyframes spin {
+  to {
+    transform: rotate(360deg);
+  }
+}
+
+.event-tool {
+  margin-bottom: 4px;
+  padding: 5px 8px;
+  border-radius: 6px;
+  background: var(--bg-soft);
+  color: var(--muted);
+  font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+  font-size: 11px;
+  line-height: 1.6;
+  white-space: pre-wrap;
+  word-break: break-word;
+}
+
+.drawer-live {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  margin-top: 5px;
+  color: #2b4bb3;
+  font-size: 11px;
+  line-height: 1.5;
+}
+
 .step.succeeded {
   background: #f4faf7;
   border-color: #d3eadd;
@@ -682,8 +729,8 @@ textarea:focus {
   white-space: pre-wrap;
   word-break: break-word;
   line-height: 1.6;
-  max-height: 220px;
-  overflow: hidden;
+  max-height: 360px;
+  overflow-y: auto;
 }
 
 .tool {
@@ -907,6 +954,288 @@ textarea:focus {
   padding: 9px 10px;
   color: var(--faint);
   font-size: 12px;
+}
+
+/* ---------- document viewer ---------- */
+
+.doc-modal {
+  display: flex;
+  flex-direction: column;
+  width: min(1040px, calc(100vw - 40px));
+  height: min(82vh, 840px);
+}
+
+.doc-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  margin-bottom: 12px;
+}
+
+.doc-head h2 {
+  margin: 0;
+  cursor: default;
+}
+
+.doc-head-actions {
+  display: flex;
+  gap: 8px;
+}
+
+.doc-modal.maximized {
+  width: 100vw;
+  height: 100vh;
+  max-height: none;
+  border-radius: 0;
+}
+
+.doc-body {
+  display: flex;
+  flex: 1;
+  gap: 16px;
+  min-height: 0;
+}
+
+.doc-list {
+  display: flex;
+  flex: 0 0 220px;
+  flex-direction: column;
+  gap: 4px;
+  padding-right: 10px;
+  overflow-y: auto;
+  border-right: 1px solid var(--border);
+}
+
+.doc-item {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  padding: 8px 10px;
+  border: 1px solid transparent;
+  border-radius: 8px;
+  background: transparent;
+  text-align: left;
+}
+
+.doc-item:hover {
+  background: var(--bg-soft);
+}
+
+.doc-item.active {
+  background: var(--bg-soft);
+  border-color: var(--border);
+}
+
+.doc-name {
+  font-size: 13px;
+}
+
+.doc-kind {
+  color: var(--faint);
+  font-size: 11px;
+}
+
+.doc-preview {
+  flex: 1;
+  min-width: 0;
+  overflow-y: auto;
+  padding-right: 6px;
+}
+
+@media (max-width: 720px) {
+  .doc-body {
+    flex-direction: column;
+  }
+
+  .doc-list {
+    flex: none;
+    max-height: 160px;
+    padding: 0 0 8px;
+    border-right: 0;
+    border-bottom: 1px solid var(--border);
+  }
+}
+
+/* ---------- grill questions ---------- */
+
+.grill-card {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 16px;
+  padding: 14px 16px;
+  border: 1px solid var(--border);
+  border-radius: 12px;
+  background: var(--bg-soft);
+}
+
+.grill-card-title {
+  font-size: 13px;
+  font-weight: 600;
+}
+
+.grill-card-sub {
+  margin-top: 2px;
+  color: var(--faint);
+  font-size: 11px;
+}
+
+.grill-modal {
+  width: min(760px, calc(100vw - 32px));
+}
+
+.grill-list {
+  max-height: 56vh;
+  overflow-y: auto;
+  padding-right: 4px;
+}
+
+.grill-q {
+  padding: 14px 0;
+  border-top: 1px solid var(--border);
+}
+
+.grill-q:first-child {
+  padding-top: 0;
+  border-top: 0;
+}
+
+.grill-title {
+  margin-bottom: 8px;
+  font-size: 13px;
+  font-weight: 600;
+  line-height: 1.6;
+}
+
+.grill-context {
+  margin: -2px 0 8px;
+  padding: 8px 10px;
+  border-left: 3px solid var(--border-strong);
+  border-radius: 0 6px 6px 0;
+  background: var(--bg-soft);
+  color: var(--muted);
+  font-size: 12px;
+  line-height: 1.7;
+  white-space: pre-wrap;
+}
+
+.grill-recommend {
+  display: flex;
+  align-items: flex-start;
+  gap: 8px;
+  margin: -2px 0 8px;
+  padding: 8px 10px;
+  border-radius: 6px;
+  background: #f4faf7;
+  color: var(--success);
+  font-size: 12px;
+  line-height: 1.6;
+}
+
+.grill-badge {
+  display: inline-block;
+  padding: 1px 7px;
+  border-radius: 999px;
+  background: #e8f4ed;
+  color: var(--success);
+  font-size: 10px;
+  line-height: 1.6;
+  white-space: nowrap;
+}
+
+.devmode-option {
+  display: flex;
+  align-items: flex-start;
+  gap: 10px;
+  margin-bottom: 8px;
+  padding: 10px 12px;
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  cursor: pointer;
+}
+
+.devmode-option.active {
+  border-color: #111;
+}
+
+.devmode-option input {
+  margin-top: 3px;
+}
+
+.devmode-name {
+  font-size: 13px;
+  font-weight: 600;
+  margin-bottom: 2px;
+}
+
+.grill-options {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  margin-bottom: 8px;
+}
+
+.grill-option {
+  display: flex;
+  align-items: flex-start;
+  gap: 8px;
+  padding: 6px 8px;
+  border-radius: 6px;
+  font-size: 13px;
+  cursor: pointer;
+}
+
+.grill-option:hover {
+  background: var(--bg-soft);
+}
+
+.grill-option input[type='radio'],
+.grill-option input[type='checkbox'] {
+  flex: 0 0 auto;
+  margin-top: 3px;
+}
+
+.grill-key {
+  flex: 0 0 auto;
+  min-width: 26px;
+  color: var(--muted);
+  font-size: 12px;
+  line-height: 1.8;
+}
+
+.grill-option-body {
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  gap: 2px;
+  min-width: 0;
+}
+
+.grill-option-text {
+  font-size: 13px;
+  line-height: 1.6;
+}
+
+.grill-option-detail {
+  color: var(--muted);
+  font-size: 12px;
+  line-height: 1.6;
+  white-space: pre-wrap;
+}
+
+.grill-other-input {
+  width: 100%;
+  padding: 5px 8px;
+  border: 1px solid var(--border);
+  border-radius: 6px;
+  background: var(--bg);
+  outline: none;
+}
+
+.grill-q textarea {
+  min-height: 34px;
+  margin-top: 2px;
+  font-size: 13px;
 }
 
 .candidate {

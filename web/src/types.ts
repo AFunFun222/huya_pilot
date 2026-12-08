@@ -113,6 +113,43 @@ export interface ServiceOption {
   aliases: string[]
 }
 
+export interface Doc {
+  id: number
+  requirement_id: number
+  doc_type: string
+  path: string
+  source_files: string
+  created_at: number
+}
+
+export interface DocumentContent {
+  path: string
+  doc_type: string
+  content: string
+}
+
+export interface GrillOption {
+  key: string
+  text: string
+  detail?: string
+}
+
+export interface GrillQuestion {
+  id: string
+  title: string
+  context?: string
+  options: GrillOption[]
+  multiple: boolean
+  allow_other?: boolean
+  recommended?: string
+  recommend_reason?: string
+}
+
+export interface GrillRound {
+  round: number
+  questions: GrillQuestion[]
+}
+
 export interface DeleteResult {
   workspace_path: string
   workspace_removed: boolean

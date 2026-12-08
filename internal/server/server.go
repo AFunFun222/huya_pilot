@@ -46,12 +46,14 @@ func (s *Server) routes() {
 	s.mux.HandleFunc("POST /api/requirements/{id}/steps/{no}/run", s.runStep)
 	s.mux.HandleFunc("POST /api/requirements/{id}/steps/{no}/confirm", s.confirmStep)
 	s.mux.HandleFunc("POST /api/requirements/{id}/steps/{no}/skip", s.skipStep)
+	s.mux.HandleFunc("POST /api/requirements/{id}/steps/{no}/rollback", s.rollbackStep)
 	s.mux.HandleFunc("GET /api/requirements/{id}/steps/{no}/logs", s.stepLogs)
 	s.mux.HandleFunc("GET /api/requirements/{id}/messages", s.listMessages)
 	s.mux.HandleFunc("POST /api/requirements/{id}/messages", s.sendMessage)
 	s.mux.HandleFunc("POST /api/requirements/{id}/services/suggest", s.suggestServices)
 	s.mux.HandleFunc("POST /api/requirements/{id}/services/clone", s.cloneServices)
 	s.mux.HandleFunc("GET /api/requirements/{id}/artifacts", s.listArtifacts)
+	s.mux.HandleFunc("GET /api/requirements/{id}/document", s.readDocument)
 	s.mux.HandleFunc("POST /api/requirements/{id}/reveal", s.revealRequirement)
 	s.mux.HandleFunc("GET /api/requirements/{id}/events", s.handleEvents)
 	s.mux.HandleFunc("GET /api/settings", s.getSettings)
@@ -200,6 +202,17 @@ func (s *Server) skipStep(w http.ResponseWriter, r *http.Request) {
 	handler.WriteOK(w, rsp)
 }
 
+func (s *Server) rollbackStep(w http.ResponseWriter, r *http.Request) {
+	req := &reqhandler.RollbackReq{ID: pathID(r), StepNo: pathStep(r)}
+	rsp := &reqhandler.RollbackRsp{}
+	h := reqhandler.NewRollback(req, rsp, s.deps)
+	if err := basics.HandlerRequest(r.Context(), h); err != nil {
+		handler.WriteError(w, err)
+		return
+	}
+	handler.WriteOK(w, rsp)
+}
+
 func (s *Server) stepLogs(w http.ResponseWriter, r *http.Request) {
 	req := &reqhandler.StepLogsReq{
 		ID:     pathID(r),
@@ -277,6 +290,17 @@ func (s *Server) listArtifacts(w http.ResponseWriter, r *http.Request) {
 	req := &reqhandler.ArtifactsReq{ID: pathID(r)}
 	rsp := &reqhandler.ArtifactsRsp{}
 	h := reqhandler.NewArtifacts(req, rsp, s.deps)
+	if err := basics.HandlerRequest(r.Context(), h); err != nil {
+		handler.WriteError(w, err)
+		return
+	}
+	handler.WriteOK(w, rsp)
+}
+
+func (s *Server) readDocument(w http.ResponseWriter, r *http.Request) {
+	req := &reqhandler.DocumentReq{ID: pathID(r), Path: r.URL.Query().Get("path")}
+	rsp := &reqhandler.DocumentRsp{}
+	h := reqhandler.NewDocument(req, rsp, s.deps)
 	if err := basics.HandlerRequest(r.Context(), h); err != nil {
 		handler.WriteError(w, err)
 		return

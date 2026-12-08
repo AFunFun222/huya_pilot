@@ -372,12 +372,13 @@ pending → running → succeeded
   - 首轮：明确对**需求文档**的理解（范围、边界、验收、歧义点）。
   - 次轮：明确对**具体实现**的理解（模块、接口、数据结构、迁移、测试策略）。
   - 至少两轮；用户可要求继续追问。
+  - 每轮末尾输出结构化问题 JSON，前端渲染为弹窗：问题包含完整题干与背景说明，每题提供 A/B/… 选项（选项含具体含义与影响）、可选的「其他」自填项和备注框；Agent 会给出 recommended 与推荐理由，界面默认选中推荐项。用户提交后按「选项 + 备注」回传给 Agent。
 - 结束后由 Agent 推荐开发模式：
   - **TDD**：对已有功能升级、需要回归保护时推荐；
   - **SDD**：近乎全新的模块，规格 → 编码 → 补测试 → 评审时推荐。
-- 最终由人选择，写入 `requirements.dev_mode`。
+- 最终由人选择，写入 `requirements.dev_mode`。Agent 在问答闭环时输出 `<!--dev_mode:tdd|sdd-->` 标记，引擎自动完成第 5 步并以推荐模式启动第 6 步；旧数据或缺少标记时，前端提供「结束问答」弹窗手动确认。
 - 产物：`docs/<需求名>/问答记录.md`（含推荐理由与最终选择）。
-- 交互：该步骤为对话式，流程停在 `waiting_human` 直到用户点击「问答结束」。
+- 交互：该步骤为对话式，流程停在 `waiting_human`，直到问答闭环自动前进或由用户手动结束。
 - 关卡：G4。
 
 ### Step 6 — 最小修改半径复查
@@ -613,6 +614,8 @@ claude -p "<step prompt>" \
 | POST | `/requirements/{id}/steps/{no}/run` | 执行/重跑（body：{clean_context:bool}） |
 | POST | `/requirements/{id}/steps/{no}/confirm` | 关卡确认（body：{decision, comment}） |
 | POST | `/requirements/{id}/steps/{no}/skip` | 跳过 |
+| POST | `/requirements/{id}/steps/{no}/rollback` | 回退：重置该步及之后步骤为未开始 |
+| GET | `/requirements/{id}/document?path=...` | 读取需求索引中的文档（Markdown 预览） |
 | GET | `/requirements/{id}/messages` | 消息历史 |
 | POST | `/requirements/{id}/messages` | 发送消息（问答、补充需求） |
 | GET | `/requirements/{id}/events` | SSE 事件流（支持 `Last-Event-ID`） |

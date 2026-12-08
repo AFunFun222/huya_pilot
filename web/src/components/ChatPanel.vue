@@ -14,6 +14,7 @@ const emit = defineEmits<{
   (e: 'send', text: string): void
   (e: 'confirm', step: number, decision: string, comment: string): void
   (e: 'run', step: number): void
+  (e: 'openQuestions', message: Message): void
 }>()
 
 const draft = ref('')
@@ -65,6 +66,13 @@ function onGateRun(step: number) {
           @confirm="onGateConfirm"
           @run="onGateRun"
         />
+        <div v-else-if="m.kind === 'questions'" class="grill-card">
+          <div>
+            <div class="grill-card-title">本轮追问已生成</div>
+            <div class="grill-card-sub">在弹窗中选择选项并填写备注</div>
+          </div>
+          <button class="btn primary" :disabled="busy" @click="emit('openQuestions', m)">打开问答</button>
+        </div>
         <MessageItem v-else :message="m" />
       </template>
     </div>

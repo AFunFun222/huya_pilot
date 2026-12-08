@@ -29,8 +29,10 @@ func EnsureMainDocsDir(req *model.Requirement, repos []*model.RequirementRepo) (
 		return "", nil, errs.Newf(errs.CodeConflict, "主服务 %s 仓库路径不是目录: %s", main.ServiceName, main.LocalPath)
 	}
 	dir := MainDocsDir(req.Name, main)
-	if err := os.MkdirAll(dir, constant.DirPerm); err != nil {
-		return "", nil, errs.Newf(errs.CodeInternal, "创建主服务需求目录失败: %v", err)
+	for _, d := range []string{dir, filepath.Join(dir, constant.DocSplitDirName), filepath.Join(dir, constant.DocConfigDirName)} {
+		if err := os.MkdirAll(d, constant.DirPerm); err != nil {
+			return "", nil, errs.Newf(errs.CodeInternal, "创建主服务需求目录失败: %v", err)
+		}
 	}
 	return dir, main, nil
 }

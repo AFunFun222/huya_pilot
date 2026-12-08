@@ -49,7 +49,11 @@ func (e *Engine) runDeliverPlan(ctx context.Context, req *model.Requirement, st 
 	b.WriteString("## 发布\n\n")
 	b.WriteString("- 测试环境：使用 `/cd-dev` 生成参数并人工确认后执行\n")
 	b.WriteString("- 生产环境：**红线禁止**，本工具只生成草案\n")
-	path := filepath.Join(e.docsDir(req), "发布草案.md")
+	docsDir := e.docsDir(ctx, req)
+	if err := os.MkdirAll(docsDir, constant.DirPerm); err != nil {
+		return false, errs.Newf(errs.CodeInternal, "创建文档目录失败: %v", err)
+	}
+	path := filepath.Join(docsDir, "发布草案.md")
 	if err := os.WriteFile(path, []byte(b.String()), 0o644); err != nil {
 		return false, errs.Newf(errs.CodeInternal, "写入发布草案失败: %v", err)
 	}
@@ -128,7 +132,11 @@ func (e *Engine) executeDeliverActionsLocked(ctx context.Context, req *model.Req
 		}
 	}
 	record := "# 发布记录\n\n" + strings.Join(lines, "\n") + "\n"
-	path := filepath.Join(e.docsDir(req), "发布记录.md")
+	docsDir := e.docsDir(ctx, req)
+	if err := os.MkdirAll(docsDir, constant.DirPerm); err != nil {
+		return errs.Newf(errs.CodeInternal, "创建文档目录失败: %v", err)
+	}
+	path := filepath.Join(docsDir, "发布记录.md")
 	if err := os.WriteFile(path, []byte(record), 0o644); err != nil {
 		return errs.Newf(errs.CodeInternal, "写入发布记录失败: %v", err)
 	}
