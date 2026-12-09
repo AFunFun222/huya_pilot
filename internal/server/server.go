@@ -15,6 +15,7 @@ import (
 	"take_it_easy/internal/errs"
 	"take_it_easy/internal/handler"
 	cathandler "take_it_easy/internal/handler/catalog"
+	khandler "take_it_easy/internal/handler/knowledge"
 	reqhandler "take_it_easy/internal/handler/requirement"
 	sethandler "take_it_easy/internal/handler/setting"
 	"take_it_easy/internal/model"
@@ -50,6 +51,7 @@ func (s *Server) routes() {
 	s.mux.HandleFunc("GET /api/requirements/{id}/steps/{no}/logs", s.stepLogs)
 	s.mux.HandleFunc("GET /api/requirements/{id}/messages", s.listMessages)
 	s.mux.HandleFunc("POST /api/requirements/{id}/messages", s.sendMessage)
+	s.mux.HandleFunc("POST /api/requirements/{id}/chat/stop", s.stopChat)
 	s.mux.HandleFunc("POST /api/requirements/{id}/services/suggest", s.suggestServices)
 	s.mux.HandleFunc("POST /api/requirements/{id}/services/clone", s.cloneServices)
 	s.mux.HandleFunc("GET /api/requirements/{id}/artifacts", s.listArtifacts)
@@ -59,6 +61,13 @@ func (s *Server) routes() {
 	s.mux.HandleFunc("GET /api/settings", s.getSettings)
 	s.mux.HandleFunc("PATCH /api/settings", s.updateSettings)
 	s.mux.HandleFunc("GET /api/services", s.listServices)
+	s.mux.HandleFunc("GET /api/knowledge", s.listKnowledge)
+	s.mux.HandleFunc("POST /api/knowledge/optimize", s.optimizeKnowledge)
+	s.mux.HandleFunc("DELETE /api/knowledge/skills/{id}", s.deleteKnowledgeSkill)
+	s.mux.HandleFunc("PUT /api/knowledge/skills/{id}", s.updateKnowledgeSkill)
+	s.mux.HandleFunc("DELETE /api/knowledge/records/{id}", s.deleteKnowledgeRecord)
+	s.mux.HandleFunc("PUT /api/knowledge/records/{id}", s.updateKnowledgeRecord)
+	s.mux.HandleFunc("POST /api/requirements/{id}/knowledge/distill", s.distillKnowledge)
 	s.mux.Handle("/", web.Handler())
 }
 
@@ -257,6 +266,17 @@ func (s *Server) sendMessage(w http.ResponseWriter, r *http.Request) {
 	handler.WriteOK(w, rsp)
 }
 
+func (s *Server) stopChat(w http.ResponseWriter, r *http.Request) {
+	req := &reqhandler.StopChatReq{ID: pathID(r)}
+	rsp := &reqhandler.StopChatRsp{}
+	h := reqhandler.NewStopChat(req, rsp, s.deps)
+	if err := basics.HandlerRequest(r.Context(), h); err != nil {
+		handler.WriteError(w, err)
+		return
+	}
+	handler.WriteOK(w, rsp)
+}
+
 func (s *Server) suggestServices(w http.ResponseWriter, r *http.Request) {
 	req := &reqhandler.SuggestReq{ID: pathID(r)}
 	rsp := &reqhandler.SuggestRsp{}
@@ -323,6 +343,113 @@ func (s *Server) listServices(w http.ResponseWriter, r *http.Request) {
 	req := &cathandler.ListReq{}
 	rsp := &cathandler.ListRsp{}
 	h := cathandler.NewList(req, rsp, s.deps)
+	if err := basics.HandlerRequest(r.Context(), h); err != nil {
+		handler.WriteError(w, err)
+		return
+	}
+	handler.WriteOK(w, rsp)
+}
+
+func (s *Server) listKnowledge(w http.ResponseWriter, r *http.Request) {
+	req := &khandler.ListReq{}
+	rsp := &khandler.ListRsp{}
+	h := khandler.NewList(req, rsp, s.deps)
+	if err := basics.HandlerRequest(r.Context(), h); err != nil {
+		handler.WriteError(w, err)
+		return
+	}
+	handler.WriteOK(w, rsp)
+}
+
+func (s *Server) optimizeKnowledge(w http.ResponseWriter, r *http.Request) {
+	var body struct {
+		SkillIDs    []int64 `json:"skill_ids"`
+		Instruction string  `json:"instruction"`
+	}
+	if err := handler.Bind(r, &body); err != nil {
+		handler.WriteError(w, err)
+		return
+	}
+	req := &khandler.OptimizeReq{SkillIDs: body.SkillIDs, Instruction: body.Instruction}
+	rsp := &khandler.OptimizeRsp{}
+	h := khandler.NewOptimize(req, rsp, s.deps)
+	if err := basics.HandlerRequest(r.Context(), h); err != nil {
+		handler.WriteError(w, err)
+		return
+	}
+	handler.WriteOK(w, rsp)
+}
+
+func (s *Server) distillKnowledge(w http.ResponseWriter, r *http.Request) {
+	req := &khandler.DistillReq{RequirementID: pathID(r)}
+	rsp := &khandler.DistillRsp{}
+	h := khandler.NewDistill(req, rsp, s.deps)
+	if err := basics.HandlerRequest(r.Context(), h); err != nil {
+		handler.WriteError(w, err)
+		return
+	}
+	handler.WriteOK(w, rsp)
+}
+
+func (s *Server) deleteKnowledgeSkill(w http.ResponseWriter, r *http.Request) {
+	req := &khandler.DeleteSkillReq{ID: pathID(r)}
+	rsp := &khandler.DeleteSkillRsp{}
+	h := khandler.NewDeleteSkill(req, rsp, s.deps)
+	if err := basics.HandlerRequest(r.Context(), h); err != nil {
+		handler.WriteError(w, err)
+		return
+	}
+	handler.WriteOK(w, rsp)
+}
+
+func (s *Server) deleteKnowledgeRecord(w http.ResponseWriter, r *http.Request) {
+	req := &khandler.DeleteRecordReq{ID: pathID(r)}
+	rsp := &khandler.DeleteRecordRsp{}
+	h := khandler.NewDeleteRecord(req, rsp, s.deps)
+	if err := basics.HandlerRequest(r.Context(), h); err != nil {
+		handler.WriteError(w, err)
+		return
+	}
+	handler.WriteOK(w, rsp)
+}
+
+func (s *Server) updateKnowledgeSkill(w http.ResponseWriter, r *http.Request) {
+	var body struct {
+		Name        string   `json:"name"`
+		Description string   `json:"description"`
+		WhenToUse   string   `json:"when_to_use"`
+		Content     string   `json:"content"`
+		Tags        []string `json:"tags"`
+	}
+	if err := handler.Bind(r, &body); err != nil {
+		handler.WriteError(w, err)
+		return
+	}
+	req := &khandler.UpdateSkillReq{
+		ID: pathID(r), Name: body.Name, Description: body.Description,
+		WhenToUse: body.WhenToUse, Content: body.Content, Tags: body.Tags,
+	}
+	rsp := &khandler.UpdateSkillRsp{}
+	h := khandler.NewUpdateSkill(req, rsp, s.deps)
+	if err := basics.HandlerRequest(r.Context(), h); err != nil {
+		handler.WriteError(w, err)
+		return
+	}
+	handler.WriteOK(w, rsp)
+}
+
+func (s *Server) updateKnowledgeRecord(w http.ResponseWriter, r *http.Request) {
+	var body struct {
+		Content string   `json:"content"`
+		Tags    []string `json:"tags"`
+	}
+	if err := handler.Bind(r, &body); err != nil {
+		handler.WriteError(w, err)
+		return
+	}
+	req := &khandler.UpdateRecordReq{ID: pathID(r), Content: body.Content, Tags: body.Tags}
+	rsp := &khandler.UpdateRecordRsp{}
+	h := khandler.NewUpdateRecord(req, rsp, s.deps)
 	if err := basics.HandlerRequest(r.Context(), h); err != nil {
 		handler.WriteError(w, err)
 		return

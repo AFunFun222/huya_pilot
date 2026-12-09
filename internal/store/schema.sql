@@ -120,6 +120,30 @@ CREATE TABLE IF NOT EXISTS settings (
   updated_at     INTEGER DEFAULT 0
 );
 
+CREATE TABLE IF NOT EXISTS knowledge_skills (
+  id                     INTEGER PRIMARY KEY AUTOINCREMENT,
+  name                   TEXT DEFAULT '',
+  description            TEXT DEFAULT '',
+  when_to_use            TEXT DEFAULT '',
+  content                TEXT DEFAULT '',
+  tags                   TEXT DEFAULT '[]',
+  source_requirement_id  INTEGER DEFAULT 0,
+  created_at             INTEGER DEFAULT 0,
+  updated_at             INTEGER DEFAULT 0
+);
+
+CREATE TABLE IF NOT EXISTS knowledge_records (
+  id                     INTEGER PRIMARY KEY AUTOINCREMENT,
+  content                TEXT DEFAULT '',
+  tags                   TEXT DEFAULT '[]',
+  source_requirement_id  INTEGER DEFAULT 0,
+  created_at             INTEGER DEFAULT 0
+);
+
+CREATE UNIQUE INDEX IF NOT EXISTS idx_skill_name ON knowledge_skills(name);
+CREATE UNIQUE INDEX IF NOT EXISTS idx_record_content ON knowledge_records(content);
+CREATE INDEX IF NOT EXISTS idx_record_created ON knowledge_records(created_at);
+
 CREATE UNIQUE INDEX IF NOT EXISTS idx_step_unique ON requirement_steps(requirement_id, step_no);
 CREATE UNIQUE INDEX IF NOT EXISTS idx_doc_unique ON documents(requirement_id, path);
 CREATE UNIQUE INDEX IF NOT EXISTS idx_artifact_unique ON artifacts(requirement_id, path);

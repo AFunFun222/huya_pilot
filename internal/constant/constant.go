@@ -2,7 +2,7 @@ package constant
 
 const (
 	AppName = "take_it_easy"
-	Version = "0.1.0"
+	Version = "1.0.0"
 
 	DefaultBind               = "127.0.0.1"
 	DefaultPort               = 8787
@@ -76,6 +76,10 @@ const (
 	EventMessageNew    = "message.created"
 	EventArtifactNew   = "artifact.created"
 	EventRedlineDeny   = "redline.denied"
+	EventChatStarted   = "chat.started"
+	EventChatLog       = "chat.log"
+	EventChatFinished  = "chat.finished"
+	EventChatFailed    = "chat.failed"
 
 	DecisionApprove = "approve"
 	DecisionRevise  = "revise"

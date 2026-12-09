@@ -31,6 +31,7 @@ type Engine struct {
 	sem     chan struct{}
 	locks   sync.Map
 	cancels sync.Map
+	chats   sync.Map
 }
 
 func New(cfg *config.Config, st *store.Store, runner *claude.Runner, git *gitx.Client, hub *events.Hub) *Engine {
@@ -43,6 +44,12 @@ func New(cfg *config.Config, st *store.Store, runner *claude.Runner, git *gitx.C
 func (e *Engine) lockFor(reqID int64) *sync.Mutex {
 	v, _ := e.locks.LoadOrStore(reqID, &sync.Mutex{})
 	return v.(*sync.Mutex)
+}
+
+// ChatActive reports whether a chat turn is currently running for the requirement.
+func (e *Engine) ChatActive(reqID int64) bool {
+	_, ok := e.chats.Load(reqID)
+	return ok
 }
 
 func now() int64 {
@@ -354,6 +361,19 @@ func (e *Engine) Cancel(ctx context.Context, reqID int64) error {
 	return nil
 }
 
+// StopChat cancels the active chat or grilling turn without changing step state.
+func (e *Engine) StopChat(ctx context.Context, reqID int64) error {
+	if _, ok := e.chats.Load(reqID); !ok {
+		return errs.New(errs.CodeConflict, "当前没有正在执行的对话")
+	}
+	if v, ok := e.cancels.Load(reqID); ok {
+		if cancel, ok := v.(context.CancelFunc); ok {
+			cancel()
+		}
+	}
+	return nil
+}
+
 // Stop cancels any running step, marks the requirement aborted, and waits for the loop to exit.
 func (e *Engine) Stop(ctx context.Context, reqID int64) error {
 	if v, ok := e.cancels.Load(reqID); ok {
@@ -434,7 +454,9 @@ func (e *Engine) SendMessage(ctx context.Context, reqID int64, content string) e
 	}
 	if req.CurrentStep == constant.StepGrill && st.Status == constant.StepStatusWaitingHuman {
 		go e.continueGrill(context.Background(), reqID, content)
+		return nil
 	}
+	go e.runChat(context.Background(), reqID, content)
 	return nil
 }
 
@@ -536,6 +558,7 @@ func (e *Engine) runClaudeStep(ctx context.Context, req *model.Requirement, st *
 		DevMode:         req.DevMode,
 		MonitorPlan:     req.MonitorPlan,
 	})
+	p += e.knowledgeContext(ctx, req, strings.Join(svcNames, " "))
 	res, err := e.runner.Run(ctx, claude.Options{
 		Workspace: req.WorkspacePath,
 		Prompt:    p,
@@ -595,15 +618,21 @@ func (e *Engine) continueGrill(ctx context.Context, reqID int64, userMessage str
 	defer e.cancels.Delete(reqID)
 	req, err := e.store.GetRequirement(ctx, reqID)
 	if err != nil {
+		e.publishEvent(ctx, reqID, 0, constant.EventChatFailed, map[string]any{"error": "需求不存在"})
 		return
 	}
 	if err := guard.Install(req.WorkspacePath); err != nil {
+		e.publishEvent(ctx, reqID, 0, constant.EventChatFailed, map[string]any{"error": errs.MessageOf(err)})
 		return
 	}
 	st, err := e.store.GetStep(ctx, reqID, constant.StepGrill)
 	if err != nil || st.Status != constant.StepStatusWaitingHuman {
+		e.publishEvent(ctx, reqID, 0, constant.EventChatFailed, map[string]any{"error": "当前不在问答等待状态"})
 		return
 	}
+	e.chats.Store(reqID, true)
+	defer e.chats.Delete(reqID)
+	e.publishEvent(ctx, reqID, 0, constant.EventChatStarted, map[string]any{"started_at": now(), "content": userMessage})
 	st.Status = constant.StepStatusRunning
 	_ = e.store.UpdateStep(ctx, st)
 	e.publishStepEvent(ctx, reqID, st, constant.EventStepStarted, map[string]any{"step_no": st.StepNo, "mode": "chat"})
@@ -614,19 +643,29 @@ func (e *Engine) continueGrill(ctx context.Context, reqID int64, userMessage str
 	}
 	res, err := e.runner.Run(ctx, claude.Options{
 		Workspace: req.WorkspacePath,
-		Prompt:    prompt.ChatPrompt(userMessage),
+		Prompt:    prompt.ChatPrompt(userMessage) + e.knowledgeContext(ctx, req, userMessage),
 		SessionID: sessionID,
 		Resume:    resume,
 		Settings:  filepath.Join(req.WorkspacePath, constant.ClaudeDirName, constant.SettingsFileName),
 		Timeout:   time.Duration(e.cfg.StepTimeoutMinutes) * time.Minute,
 	}, func(ev claude.StreamEvent) {
 		e.saveStreamEvent(ctx, req, st, ev)
+		e.publishChatLog(ctx, reqID, ev)
 	})
 	if res != nil && res.SessionID != "" {
 		sessionID = res.SessionID
 		_ = e.store.SaveSession(ctx, reqID, sessionID, "main")
 	}
 	if err != nil {
+		if ctx.Err() != nil {
+			notifyCtx := context.Background()
+			e.publishEvent(notifyCtx, reqID, 0, constant.EventChatFailed, map[string]any{"error": "已停止"})
+			st.Status = constant.StepStatusWaitingHuman
+			_ = e.store.UpdateStep(notifyCtx, st)
+			e.addMessage(notifyCtx, reqID, constant.RoleAssistant, constant.MsgKindText, "已停止回答。", st.StepNo)
+			return
+		}
+		e.publishEvent(ctx, reqID, 0, constant.EventChatFailed, map[string]any{"error": errs.MessageOf(err)})
 		st.Status = constant.StepStatusWaitingHuman
 		_ = e.store.UpdateStep(ctx, st)
 		e.addMessage(ctx, reqID, constant.RoleAssistant, constant.MsgKindText, "继续问答失败："+errs.MessageOf(err), st.StepNo)
@@ -653,8 +692,10 @@ func (e *Engine) continueGrill(ctx context.Context, reqID int64, userMessage str
 		}
 	}
 	if advanced {
+		e.publishEvent(ctx, reqID, 0, constant.EventChatFinished, map[string]any{"ok": true})
 		return
 	}
+	e.publishEvent(ctx, reqID, 0, constant.EventChatFinished, map[string]any{"ok": true})
 	st.Status = constant.StepStatusWaitingHuman
 	_ = e.store.UpdateStep(ctx, st)
 	e.setReqStatus(ctx, reqID, constant.ReqStatusWaitingHuman, constant.StepGrill)
@@ -717,6 +758,8 @@ func gateMessage(step int) string {
 		return "请回答 Agent 的追问。问答结束后，在确认框填写 tdd 或 sdd，再点击确认。"
 	case constant.StepRadius:
 		return "最小修改半径评审已生成，请确认方案是否可以进入编码。"
+	case constant.StepSplit:
+		return "拆分文档已生成，请检查「拆分」目录下的子文档，确认后进入编码。"
 	case constant.StepCode:
 		return "代码开发已完成，请检查各仓 diff 与编码说明，确认后进入配置文档与测试。"
 	case constant.StepTest:

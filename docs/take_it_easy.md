@@ -311,6 +311,7 @@ pending → running → succeeded
 | G3 | 第 4 步后 | 需求分析报告是否认可 |
 | G4 | 第 5 步后 | 两轮问答完成，TDD/SDD 模式确认 |
 | G5 | 第 6 步后 | 最小修改半径方案通过 |
+| G5.5 | 第 7 步后 | 拆分文档覆盖完整、可直接执行 |
 | G6 | 第 8 步后 | 各仓代码变更完成，确认可进入配置文档与测试 |
 | G7 | 第 10 步后 | 测试报告通过（失败时可要求修复重跑） |
 | G8 | 第 11 步 | 逐仓确认 commit/push、合并测试分支、测试环境发布 |
@@ -395,7 +396,7 @@ pending → running → succeeded
 
 - 动作：把分析报告拆成多个可独立执行的子文档，放入新建 folder。
 - 产物：`docs/<需求名>/拆分/01-xxx.md`、`02-xxx.md`……每份含范围、验收点、涉及文件、依赖关系。
-- 关卡：并入 G5。
+- 关卡：G5.5（拆分结果确认）。
 
 ### Step 8 — 协议检索与编码
 
@@ -446,6 +447,7 @@ pending → running → succeeded
      - 其他仓库 → `feature/test`；
      - 映射可配置；未命中映射时必须人工指定。
   4. `/cd-dev`：生成测试环境发布参数草案并展示；**测试环境发布需人工确认后才可执行**；生产环境只生成草案，永不执行。
+- 合并冲突：默认 `auto_resolve_conflicts: true`，会调用 Agent 理解双方改动后解决冲突、执行 gofmt/go build 验证并 `git add`；引擎确认无冲突标记后提交 merge 并推送。若仍无法解决，则 `merge --abort` 并切回需求分支，不做部分推送。
 - **红线**：不合并 master、不发布生产、不 force push、不删除分支。
 - 产物：`docs/<需求名>/发布草案.md`（各仓命令、目标分支、发布参数、回滚方式、审计记录）。
 - 关卡：G8。
@@ -618,12 +620,18 @@ claude -p "<step prompt>" \
 | GET | `/requirements/{id}/document?path=...` | 读取需求索引中的文档（Markdown 预览） |
 | GET | `/requirements/{id}/messages` | 消息历史 |
 | POST | `/requirements/{id}/messages` | 发送消息（问答、补充需求） |
+| POST | `/requirements/{id}/chat/stop` | 停止当前对话/问答执行（不改变步骤状态） |
 | GET | `/requirements/{id}/events` | SSE 事件流（支持 `Last-Event-ID`） |
 | GET | `/requirements/{id}/steps/{no}/logs` | 原始日志 |
 | POST | `/requirements/{id}/services/suggest` | 生成候选服务 |
 | POST | `/requirements/{id}/services/clone` | 确认 clone（body：服务列表） |
 | GET | `/requirements/{id}/artifacts` | 产物索引 |
 | GET | `/services` | 新建需求的常用服务候选（`common_services` + `services`） |
+| GET | `/knowledge` | 经验库列表（Skills + RAG 记录） |
+| POST | `/requirements/{id}/knowledge/distill` | 将需求会话沉淀为 1 个 Skill + RAG 记录（同会话覆盖旧数据） |
+| POST | `/knowledge/optimize` | 让 Agent 按指令重写选中的 Skills（body：{skill_ids, instruction}） |
+| DELETE | `/knowledge/skills/{id}` | 删除技能 |
+| DELETE | `/knowledge/records/{id}` | 删除 RAG 记录 |
 | GET/PATCH | `/settings` | 全局配置（前缀、并发、超时、分支映射） |
 
 SSE 事件类型：`requirement.updated`、`step.started`、`step.log`、`step.tool`、`step.gate`、`step.finished`、`step.failed`、`message.created`、`artifact.created`、`redline.denied`。

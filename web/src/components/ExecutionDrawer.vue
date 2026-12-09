@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { computed, nextTick, onBeforeUnmount, onMounted, ref, watch } from 'vue'
+import { computed, nextTick, onBeforeUnmount, onMounted, reactive, ref, watch } from 'vue'
 import type { Detail, StreamEvent } from '../types'
 
 const props = defineProps<{
@@ -16,6 +16,7 @@ const emit = defineEmits<{
 
 const body = ref<HTMLElement | null>(null)
 const now = ref(Date.now())
+const expanded = reactive<Record<number, boolean>>({})
 let timer: number | undefined
 
 onMounted(() => {
@@ -188,6 +189,26 @@ function labelOf(ev: StreamEvent): string {
   }
 }
 
+function isThinking(ev: StreamEvent): boolean {
+  const p = payloadOf(ev)
+  return ev.type === 'step.log' && p?.stream_type === 'assistant' && typeof p.text === 'string' && !!p.text.trim()
+}
+
+function canExpand(ev: StreamEvent): boolean {
+  return isThinking(ev) && Array.from(textOf(ev)).length > 200
+}
+
+function displayText(ev: StreamEvent): string {
+  const text = textOf(ev)
+  if (!isThinking(ev) || expanded[ev.id]) return text
+  const chars = Array.from(text)
+  return chars.length > 200 ? `${chars.slice(0, 200).join('')}…` : text
+}
+
+function toggleExpand(id: number) {
+  expanded[id] = !expanded[id]
+}
+
 async function copyPath(path: string) {
   try {
     await navigator.clipboard.writeText(path)
@@ -229,7 +250,10 @@ async function copyPath(path: string) {
       <div v-for="ev in visible" :key="ev.id" class="event">
         <div v-if="labelOf(ev)" class="event-meta">{{ labelOf(ev) }}</div>
         <div v-if="toolLineOf(ev)" class="event-tool">{{ toolLineOf(ev) }}</div>
-        <div v-if="textOf(ev)" class="event-text">{{ textOf(ev) }}</div>
+        <div v-if="textOf(ev)" class="event-text">{{ displayText(ev) }}</div>
+        <button v-if="canExpand(ev)" class="event-expand" @click="toggleExpand(ev.id)">
+          {{ expanded[ev.id] ? '收起' : '展开全文' }}
+        </button>
       </div>
       <div v-if="!visible.length" class="empty-chat">暂无执行输出</div>
     </div>

@@ -6,11 +6,15 @@ import (
 	"os"
 	"path/filepath"
 	"strings"
+	"time"
 
+	"take_it_easy/internal/claude"
 	"take_it_easy/internal/constant"
 	"take_it_easy/internal/errs"
 	"take_it_easy/internal/guard"
+	"take_it_easy/internal/id"
 	"take_it_easy/internal/model"
+	"take_it_easy/internal/prompt"
 )
 
 func (e *Engine) runDeliverPlan(ctx context.Context, req *model.Requirement, st *model.RequirementStep) (bool, error) {
@@ -112,10 +116,20 @@ func (e *Engine) executeDeliverActionsLocked(ctx context.Context, req *model.Req
 				return err
 			}
 			mergeMsg := fmt.Sprintf("merge %s into %s", req.BranchName, target)
+			autoResolved := false
 			if err := e.git.Merge(ctx, dir, req.BranchName, mergeMsg); err != nil {
-				_, _ = e.git.Run(ctx, dir, "merge", "--abort")
-				_ = e.git.Checkout(ctx, dir, req.BranchName)
-				return err
+				if !e.cfg.AutoResolveConflicts {
+					_, _ = e.git.Run(ctx, dir, "merge", "--abort")
+					_ = e.git.Checkout(ctx, dir, req.BranchName)
+					return err
+				}
+				resolved, resolveErr := e.resolveMergeConflict(ctx, req, dir, req.BranchName, target, mergeMsg)
+				if resolveErr != nil {
+					_, _ = e.git.Run(ctx, dir, "merge", "--abort")
+					_ = e.git.Checkout(ctx, dir, req.BranchName)
+					return errs.Newf(errs.CodeFailed, "合并 %s 到 %s 冲突，自动解决失败：%v", req.BranchName, target, resolveErr)
+				}
+				autoResolved = resolved
 			}
 			if err := e.checkAndAudit(ctx, req, st, "git push origin "+target); err != nil {
 				return err
@@ -126,7 +140,11 @@ func (e *Engine) executeDeliverActionsLocked(ctx context.Context, req *model.Req
 			if err := e.git.Checkout(ctx, dir, req.BranchName); err != nil {
 				return err
 			}
-			lines = append(lines, fmt.Sprintf("- %s：已推送 %s，已合并到 %s", repo.ServiceName, req.BranchName, target))
+			if autoResolved {
+				lines = append(lines, fmt.Sprintf("- %s：已自动解决合并冲突，已推送 %s，已合并到 %s", repo.ServiceName, req.BranchName, target))
+			} else {
+				lines = append(lines, fmt.Sprintf("- %s：已推送 %s，已合并到 %s", repo.ServiceName, req.BranchName, target))
+			}
 		} else {
 			lines = append(lines, fmt.Sprintf("- %s：已推送 %s，未配置测试分支", repo.ServiceName, req.BranchName))
 		}
@@ -141,6 +159,52 @@ func (e *Engine) executeDeliverActionsLocked(ctx context.Context, req *model.Req
 		return errs.Newf(errs.CodeInternal, "写入发布记录失败: %v", err)
 	}
 	return nil
+}
+
+func (e *Engine) resolveMergeConflict(ctx context.Context, req *model.Requirement, dir, branch, target, mergeMsg string) (bool, error) {
+	files, err := e.git.UnmergedFiles(ctx, dir)
+	if err != nil {
+		return false, err
+	}
+	if len(files) == 0 {
+		return false, errs.New(errs.CodeFailed, "合并失败但未检测到冲突文件")
+	}
+	p := prompt.MergeConflictPrompt(dir, branch, target, files)
+	res, err := e.runner.Run(ctx, claude.Options{
+		Workspace: req.WorkspacePath,
+		Prompt:    p,
+		SessionID: id.UUID(),
+		Resume:    false,
+		Settings:  filepath.Join(req.WorkspacePath, constant.ClaudeDirName, constant.SettingsFileName),
+		Timeout:   time.Duration(e.cfg.StepTimeoutMinutes) * time.Minute,
+	}, nil)
+	if err != nil {
+		return false, err
+	}
+	if res == nil {
+		return false, errs.New(errs.CodeFailed, "冲突解决模型未返回结果")
+	}
+	remaining, err := e.git.UnmergedFiles(ctx, dir)
+	if err != nil {
+		return false, err
+	}
+	if len(remaining) > 0 {
+		return false, errs.Newf(errs.CodeFailed, "%d 个文件仍有冲突: %s", len(remaining), strings.Join(remaining, ", "))
+	}
+	markers, err := e.git.HasConflictMarkers(ctx, dir)
+	if err != nil {
+		return false, err
+	}
+	if markers {
+		return false, errs.New(errs.CodeFailed, "解决后的文件仍包含冲突标记")
+	}
+	if e.git.MergeCommitted(ctx, dir) {
+		return true, nil
+	}
+	if err := e.git.AddCommit(ctx, dir, mergeMsg); err != nil {
+		return false, err
+	}
+	return true, nil
 }
 
 func (e *Engine) checkAndAudit(ctx context.Context, req *model.Requirement, st *model.RequirementStep, cmd string) error {

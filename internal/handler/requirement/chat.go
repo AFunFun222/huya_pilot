@@ -85,3 +85,34 @@ func (h *SendMessage) Do(ctx context.Context) error {
 func (h *SendMessage) After(ctx context.Context) error {
 	return nil
 }
+
+type StopChatReq struct {
+	ID int64 `json:"-"`
+}
+
+type StopChatRsp struct{}
+
+type StopChat struct {
+	deps *handler.Deps
+	req  *StopChatReq
+	rsp  *StopChatRsp
+}
+
+func NewStopChat(req *StopChatReq, rsp *StopChatRsp, deps *handler.Deps) *StopChat {
+	return &StopChat{deps: deps, req: req, rsp: rsp}
+}
+
+func (h *StopChat) Before(ctx context.Context) error {
+	if h.req.ID <= 0 {
+		return errs.New(errs.CodeInvalidParam, "需求 ID 非法")
+	}
+	return nil
+}
+
+func (h *StopChat) Do(ctx context.Context) error {
+	return h.deps.Engine.StopChat(ctx, h.req.ID)
+}
+
+func (h *StopChat) After(ctx context.Context) error {
+	return nil
+}

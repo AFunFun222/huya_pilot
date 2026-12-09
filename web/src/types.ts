@@ -69,6 +69,42 @@ export interface Detail {
   candidates: Candidate[]
   main_service: string
   main_docs_path: string
+  chat_active: boolean
+}
+
+export interface ChatLog {
+  kind: 'thought' | 'action'
+  text: string
+}
+
+export interface KnowledgeSkill {
+  id: number
+  name: string
+  description: string
+  when_to_use: string
+  content: string
+  tags: string
+  source_requirement_id: number
+  created_at: number
+  updated_at: number
+}
+
+export interface KnowledgeRecord {
+  id: number
+  content: string
+  tags: string
+  source_requirement_id: number
+  created_at: number
+}
+
+export interface KnowledgeData {
+  skills: KnowledgeSkill[]
+  records: KnowledgeRecord[]
+}
+
+export interface OptimizeResult {
+  skills: KnowledgeSkill[]
+  summary: string
 }
 
 export interface Message {

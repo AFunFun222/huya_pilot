@@ -1,6 +1,7 @@
 package main
 
 import (
+	"context"
 	"flag"
 	"log"
 	"net/http"
@@ -63,6 +64,11 @@ func runServer(args []string) {
 		log.Fatalf("打开数据库失败: %v", err)
 	}
 	defer st.Close()
+	if n, err := st.RecoverInterrupted(context.Background()); err != nil {
+		log.Printf("恢复中断步骤失败: %v", err)
+	} else if n > 0 {
+		log.Printf("检测到 %d 个中断的执行步骤，已标记为失败", n)
+	}
 	hub := events.New()
 	engine := flow.New(cfg, st, claude.New(cfg.ClaudeBin), gitx.New(), hub)
 	deps := &handler.Deps{

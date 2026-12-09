@@ -6,7 +6,9 @@ import type {
   Detail,
   Doc,
   DocumentContent,
+  KnowledgeData,
   Message,
+  OptimizeResult,
   Requirement,
   ServiceOption,
   ServiceSelection,
@@ -92,6 +94,9 @@ export const api = {
       body: JSON.stringify({ content }),
     })
   },
+  stopChat(id: number): Promise<void> {
+    return request<void>(`/requirements/${id}/chat/stop`, { method: 'POST' })
+  },
   suggestServices(id: number): Promise<Candidate[]> {
     return request<{ candidates: Candidate[] }>(`/requirements/${id}/services/suggest`, { method: 'POST' }).then(
       (d) => d.candidates,
@@ -114,6 +119,39 @@ export const api = {
   },
   documentContent(id: number, path: string): Promise<DocumentContent> {
     return request<DocumentContent>(`/requirements/${id}/document?path=${encodeURIComponent(path)}`)
+  },
+  knowledge(): Promise<KnowledgeData> {
+    return request<KnowledgeData>('/knowledge')
+  },
+  distillKnowledge(id: number): Promise<KnowledgeData> {
+    return request<KnowledgeData>(`/requirements/${id}/knowledge/distill`, { method: 'POST' })
+  },
+  optimizeKnowledge(skillIds: number[], instruction: string): Promise<OptimizeResult> {
+    return request<OptimizeResult>('/knowledge/optimize', {
+      method: 'POST',
+      body: JSON.stringify({ skill_ids: skillIds, instruction }),
+    })
+  },
+  deleteSkill(id: number): Promise<void> {
+    return request<void>(`/knowledge/skills/${id}`, { method: 'DELETE' })
+  },
+  updateSkill(
+    id: number,
+    payload: { name: string; description: string; when_to_use: string; content: string; tags: string[] },
+  ): Promise<void> {
+    return request<void>(`/knowledge/skills/${id}`, {
+      method: 'PUT',
+      body: JSON.stringify(payload),
+    })
+  },
+  deleteKnowledgeRecord(id: number): Promise<void> {
+    return request<void>(`/knowledge/records/${id}`, { method: 'DELETE' })
+  },
+  updateKnowledgeRecord(id: number, payload: { content: string; tags: string[] }): Promise<void> {
+    return request<void>(`/knowledge/records/${id}`, {
+      method: 'PUT',
+      body: JSON.stringify(payload),
+    })
   },
   stepLogs(id: number, stepNo: number, limit = 500): Promise<{ step: Step; events: StreamEvent[] }> {
     return request<{ step: Step; events: RawStepEvent[] }>(

@@ -94,6 +94,35 @@ func (s *Store) ResetStep(ctx context.Context, reqID int64, no int) error {
 	return ensureAffected(res, 1)
 }
 
+// RecoverInterrupted marks steps and requirements left running by a previous process as failed.
+func (s *Store) RecoverInterrupted(ctx context.Context) (int64, error) {
+	tx, err := s.db.BeginTx(ctx, nil)
+	if err != nil {
+		return 0, errs.Newf(errs.CodeInternal, "开启事务失败: %v", err)
+	}
+	defer func() { _ = tx.Rollback() }()
+	now := nowUnix()
+	if _, err := tx.ExecContext(ctx,
+		`UPDATE requirements SET status=?, updated_at=? WHERE status=? OR (status=? AND id IN (SELECT requirement_id FROM requirement_steps WHERE status=?))`,
+		constant.ReqStatusFailed, now, constant.ReqStatusRunning, constant.ReqStatusWaitingHuman, constant.StepStatusRunning); err != nil {
+		return 0, errs.Newf(errs.CodeInternal, "恢复中断需求失败: %v", err)
+	}
+	res, err := tx.ExecContext(ctx,
+		`UPDATE requirement_steps SET status=?, error_msg=?, finished_at=?, updated_at=? WHERE status=?`,
+		constant.StepStatusFailed, "服务重启导致执行中断，请重新执行该步骤", now, now, constant.StepStatusRunning)
+	if err != nil {
+		return 0, errs.Newf(errs.CodeInternal, "恢复中断步骤失败: %v", err)
+	}
+	n, err := res.RowsAffected()
+	if err != nil {
+		return 0, errs.Newf(errs.CodeInternal, "读取恢复行数失败: %v", err)
+	}
+	if err := tx.Commit(); err != nil {
+		return 0, errs.Newf(errs.CodeInternal, "提交恢复失败: %v", err)
+	}
+	return n, nil
+}
+
 // ResetStepsFrom clears the target step and every step after it, including their logs.
 func (s *Store) ResetStepsFrom(ctx context.Context, reqID int64, fromStep int) error {
 	tx, err := s.db.BeginTx(ctx, nil)

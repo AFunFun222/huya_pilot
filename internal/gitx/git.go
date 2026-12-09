@@ -2,6 +2,7 @@ package gitx
 
 import (
 	"context"
+	"errors"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -116,6 +117,39 @@ func (c *Client) CheckoutBranch(ctx context.Context, dir, branch string) error {
 func (c *Client) Merge(ctx context.Context, dir, source, message string) error {
 	_, err := c.Run(ctx, dir, "merge", "--no-ff", source, "-m", message)
 	return err
+}
+
+// UnmergedFiles lists files with merge conflicts.
+func (c *Client) UnmergedFiles(ctx context.Context, dir string) ([]string, error) {
+	out, err := c.Run(ctx, dir, "diff", "--name-only", "--diff-filter=U")
+	if err != nil {
+		return nil, err
+	}
+	if strings.TrimSpace(out) == "" {
+		return nil, nil
+	}
+	return strings.Split(strings.TrimSpace(out), "\n"), nil
+}
+
+// HasConflictMarkers reports whether conflict markers remain in the worktree.
+func (c *Client) HasConflictMarkers(ctx context.Context, dir string) (bool, error) {
+	cmd := exec.CommandContext(ctx, "git", "grep", "-n", "-E", "^(<<<<<<<|=======|>>>>>>>)", "--", ".")
+	cmd.Dir = dir
+	out, err := cmd.CombinedOutput()
+	if err != nil {
+		var exitErr *exec.ExitError
+		if errors.As(err, &exitErr) && exitErr.ExitCode() == 1 {
+			return false, nil
+		}
+		return false, errs.Newf(errs.CodeFailed, "检查冲突标记失败: %s", id.Short(strings.TrimSpace(string(out)), 300))
+	}
+	return strings.TrimSpace(string(out)) != "", nil
+}
+
+// MergeCommitted reports whether the repository is no longer in a merge state.
+func (c *Client) MergeCommitted(ctx context.Context, dir string) bool {
+	_, err := c.Run(ctx, dir, "rev-parse", "-q", "--verify", "MERGE_HEAD")
+	return err != nil
 }
 
 func (c *Client) DiffStat(ctx context.Context, dir, base string) (string, error) {

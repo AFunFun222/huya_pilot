@@ -124,6 +124,76 @@ func ChatPrompt(userMessage string) string {
 仍然禁止修改代码、禁止 git 写操作。`, userMessage) + grillQuestionsHint
 }
 
+// ActionPrompt is used for user-initiated side requests outside the 12-step flow.
+func ActionPrompt(userMessage, requirementName, workspace, docsDir, branch string, services []string) string {
+	return fmt.Sprintf(`你是 Huya_Pilot 研发工作台中的助手。用户在流程之外发来一条指令，请在当前需求工作区内直接执行，不要推进或修改 12 步流程的状态。
+需求名称：%s
+工作区：%s
+文档目录：%s
+涉及服务：%s
+分支：%s
+硬性边界：只允许修改工作目录内的文件；禁止合并 master、禁止 push master、禁止发布生产环境、禁止 force push；代码改动必须遵守 /go-coding-standards。
+用户指令：
+---
+%s
+---
+完成后输出简短汇报（不超过 10 行），说明做了什么、结果如何。`, requirementName, workspace, docsDir, strings.Join(services, ", "), branch, userMessage)
+}
+
+// MergeConflictPrompt asks the agent to resolve an in-progress merge conflict.
+func MergeConflictPrompt(repoDir, branch, target string, files []string) string {
+	return fmt.Sprintf(`你是合并冲突解决助手。仓库：%s
+当前正在把分支 %s 合并到 %s，产生了以下冲突文件：
+- %s
+
+请逐个打开冲突文件，理解两边改动的意图，保留双方必要的逻辑，解决冲突标记；不要丢弃任何一方的功能。
+解决后：
+1. 执行 gofmt 与 go build ./... 验证；
+2. 用 git add 标记已解决的文件；
+3. 禁止 commit、push、merge、reset --hard、checkout --force；不要修改与冲突无关的代码。
+完成后输出简短说明（不超过 10 行），列出每个冲突文件的解决思路。`, repoDir, branch, target, strings.Join(files, "\n- "))
+}
+
+// OptimizeSkillPrompt asks the model to rewrite the selected skills per user instruction.
+func OptimizeSkillPrompt(skillsJSON, instruction string) string {
+	return fmt.Sprintf(`你是经验库优化助手。下面是用户选中的技能（JSON 数组）：
+%s
+
+用户要求：
+---
+%s
+---
+
+请只修改这些技能，保持 id 和 name 不变，优化 description、when_to_use、content、tags：
+- content 要准确、可执行，去除过时、重复或空话；
+- 不要编造输入中不存在的事实；
+- tags 保留必要的服务名、模块名和关键词。
+只输出一个 fenced json 代码块：
+{"skills":[{"id":1,"description":"...","when_to_use":"...","content":"...","tags":["..."]}],"summary":"本次优化说明"}
+`, skillsJSON, instruction)
+}
+
+// DistillPrompt asks the model to turn one requirement session into reusable skills and facts.
+func DistillPrompt(requirementName, description, conversation string) string {
+	return fmt.Sprintf(`你是研发经验提炼助手。请阅读下面这个需求的会话记录，把其中可复用的知识沉淀为 Skills 和 RAG 记录，供未来同类需求直接检索使用。
+需求名称：%s
+需求描述：%s
+
+会话记录：
+---
+%s
+---
+
+只输出一个 fenced json 代码块，结构：
+{"skills":[{"name":"会话技能名","description":"一句话说明","when_to_use":"什么场景下使用","content":"整场会话的经验总结（Markdown）","tags":["服务名","模块名","关键业务词"]}],"records":[{"content":"一条原子事实、决策、坑或用户纠正","tags":["服务名","模块名","关键词"]}]}
+
+要求：
+- skills 必须且只有 1 条：把整场会话总结成一个可直接指导未来同类需求的技能，重点写用户纠正过的错误理解、代码事实、接口/表结构约定、索引与 SQL 注意事项、错误码、业务规则、易错点。
+- records 10-30 条，每条一句话，必须来自会话内容，不要编造。
+- tags 必须包含服务名、模块名和关键业务词，便于后续按关键词检索。
+- 不要在 json 之外输出其他内容。`, requirementName, description, conversation)
+}
+
 const grillQuestionsHint = "\n每轮追问必须在回复末尾输出一个 fenced json 代码块（只描述本轮问题），结构：\n" +
 	"```json\n" +
 	`{"round":1,"questions":[{"id":"q1","title":"完整的问题","context":"问题的背景、为什么需要确认、会影响什么","recommended":"B","recommend_reason":"推荐 B 的理由","options":[{"key":"A","text":"完整的选项表述","detail":"该选项的具体含义、适用场景与影响"},{"key":"B","text":"完整的选项表述","detail":"该选项的具体含义、适用场景与影响"}],"multiple":false,"allow_other":true}]}` +

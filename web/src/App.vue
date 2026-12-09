@@ -6,25 +6,33 @@ import ChatPanel from './components/ChatPanel.vue'
 import ExecutionDrawer from './components/ExecutionDrawer.vue'
 import NewRequirementDialog from './components/NewRequirementDialog.vue'
 import DeleteRequirementDialog from './components/DeleteRequirementDialog.vue'
+import ConfirmStepDialog from './components/ConfirmStepDialog.vue'
 import DevModeDialog from './components/DevModeDialog.vue'
 import DocumentViewer from './components/DocumentViewer.vue'
 import GrillQuestionsDialog from './components/GrillQuestionsDialog.vue'
+import KnowledgeDialog from './components/KnowledgeDialog.vue'
 import ServicePicker from './components/ServicePicker.vue'
 import WelcomePanel from './components/WelcomePanel.vue'
 import { api } from './api'
-import type { CreatePayload, Detail, GrillRound, Message, Requirement, StreamEvent } from './types'
+import type { ChatLog, CreatePayload, Detail, GrillRound, Message, Requirement, StreamEvent } from './types'
 
 const requirements = ref<Requirement[]>([])
 const selectedId = ref<number | null>(null)
 const detail = ref<Detail | null>(null)
 const messages = ref<Message[]>([])
 const events = ref<StreamEvent[]>([])
+const chatActive = ref(false)
+const chatStartedAt = ref(0)
+const chatLogs = ref<ChatLog[]>([])
+const stopping = ref(false)
 const error = ref('')
 const acting = ref(false)
 const showNew = ref(false)
 const showDelete = ref(false)
 const showDocs = ref(false)
+const showKnowledge = ref(false)
 const showDev = ref(false)
+const confirmOpen = ref(false)
 const showPicker = ref(false)
 const grillOpen = ref(false)
 const grillRound = ref<GrillRound | null>(null)
@@ -94,6 +102,25 @@ const recommendedDevMode = computed(() => {
   }
   return detail.value?.requirement.dev_mode || 'sdd'
 })
+const pendingGate = computed(() => {
+  const d = detail.value
+  if (!d) return null
+  const current = d.steps.find((s) => s.step_no === d.requirement.current_step)
+  if (current?.status === 'waiting_human') return current
+  return d.steps.find((s) => s.status === 'waiting_human') || null
+})
+const gateMessage = computed(() => {
+  const no = pendingGate.value?.step_no
+  if (!no) return ''
+  const list = messages.value.filter((m) => m.kind === 'gate' && m.related_step === no)
+  return list.length ? list[list.length - 1].content : ''
+})
+const showGateConfirm = computed(() => {
+  const gate = pendingGate.value
+  if (!gate) return false
+  if (gate.step_no === 5 && (canAnswer.value || canFinishGrill.value)) return false
+  return true
+})
 
 async function refreshList() {
   requirements.value = await api.listRequirements('all')
@@ -102,6 +129,10 @@ async function refreshList() {
 async function refreshDetail() {
   if (!selectedId.value) return
   detail.value = await api.get(selectedId.value)
+  if (detail.value.chat_active) {
+    chatActive.value = true
+    if (!chatStartedAt.value) chatStartedAt.value = Math.floor(Date.now() / 1000)
+  }
 }
 
 async function refreshMessages() {
@@ -135,6 +166,24 @@ function onEvent(ev: StreamEvent) {
     case 'message.created':
       void refreshMessages()
       break
+    case 'chat.started': {
+      const p = ev.payload as Record<string, unknown> | null
+      chatActive.value = true
+      chatStartedAt.value = Number(p?.started_at) || Math.floor(Date.now() / 1000)
+      chatLogs.value = []
+      break
+    }
+    case 'chat.log':
+      appendChatLog(ev)
+      break
+    case 'chat.finished':
+    case 'chat.failed':
+      chatActive.value = false
+      stopping.value = false
+      chatLogs.value = []
+      void refreshMessages()
+      void refreshDetail()
+      break
     case 'requirement.updated':
     case 'step.started':
     case 'step.gate':
@@ -149,16 +198,72 @@ function onEvent(ev: StreamEvent) {
   }
 }
 
+function appendChatLog(ev: StreamEvent) {
+  const p = ev.payload as Record<string, unknown> | null
+  if (!p) return
+  const stream = typeof p.stream_type === 'string' ? p.stream_type : ''
+  if (stream === 'assistant') {
+    const text = typeof p.text === 'string' ? p.text : ''
+    if (text.trim()) chatLogs.value.push({ kind: 'thought', text: truncateChat(text, 240) })
+  } else if (stream === 'tool') {
+    const name = typeof p.tool_name === 'string' ? p.tool_name : ''
+    if (!name) return
+    const input = chatToolText(name, typeof p.tool_input === 'string' ? p.tool_input : '')
+    chatLogs.value.push({ kind: 'action', text: input ? `${name} · ${input}` : name })
+  } else {
+    return
+  }
+  if (chatLogs.value.length > 8) chatLogs.value.splice(0, chatLogs.value.length - 8)
+}
+
+function chatToolText(name: string, raw: string): string {
+  const fields: Record<string, string[]> = {
+    Bash: ['command'],
+    Write: ['file_path'],
+    Edit: ['file_path'],
+    Read: ['file_path'],
+    Grep: ['pattern'],
+    Glob: ['pattern'],
+    Task: ['description'],
+  }
+  const keys = fields[name] || ['command', 'file_path', 'path', 'pattern', 'query', 'description']
+  try {
+    const input = JSON.parse(raw) as Record<string, unknown>
+    for (const key of keys) {
+      const value = input[key]
+      if (typeof value === 'string' && value.trim()) return truncateChat(value, 120)
+    }
+  } catch {
+    /* 流式输入可能被截断 */
+  }
+  for (const key of keys) {
+    const match = raw.match(new RegExp(`"${key}"\\s*:\\s*"([^"]*)"`))
+    if (match && match[1]) return truncateChat(match[1], 120)
+  }
+  return truncateChat(raw, 120)
+}
+
+function truncateChat(text: string, max: number): string {
+  const oneLine = text.replace(/\s+/g, ' ').trim()
+  return oneLine.length > max ? `${oneLine.slice(0, max)}…` : oneLine
+}
+
 async function selectRequirement(id: number) {
   selectedId.value = id
   drawerOpen.value = false
   showPicker.value = false
   showDelete.value = false
   showDocs.value = false
+  showKnowledge.value = false
   showDev.value = false
+  confirmOpen.value = false
   grillOpen.value = false
   grillRound.value = null
   lastGrillId.value = 0
+  chatActive.value = false
+  chatStartedAt.value = 0
+  chatLogs.value = []
+  stopping.value = false
   events.value = []
   error.value = ''
   connect(id)
@@ -235,8 +340,22 @@ async function send(text: string) {
   if (!selectedId.value) return
   await withAction(async () => {
     await api.sendMessage(selectedId.value as number, text)
+    chatActive.value = true
+    chatStartedAt.value = Math.floor(Date.now() / 1000)
+    chatLogs.value = []
     await refreshMessages()
   })
+}
+
+async function stopChat() {
+  if (!selectedId.value || stopping.value) return
+  stopping.value = true
+  try {
+    await api.stopChat(selectedId.value as number)
+  } catch (e) {
+    error.value = e instanceof Error ? e.message : '停止失败'
+    stopping.value = false
+  }
 }
 
 function parseGrill(message: Message): GrillRound | null {
@@ -271,6 +390,21 @@ async function submitGrill(text: string) {
 function openDevMode() {
   error.value = ''
   showDev.value = true
+}
+
+function openGateConfirm() {
+  error.value = ''
+  confirmOpen.value = true
+}
+
+async function confirmGate(decision: string, comment: string) {
+  const step = pendingGate.value?.step_no
+  if (!selectedId.value || !step) return
+  await withAction(async () => {
+    await api.confirm(selectedId.value as number, step, decision, comment)
+    confirmOpen.value = false
+    await Promise.all([refreshDetail(), refreshMessages(), refreshList()])
+  })
 }
 
 async function finishGrill(mode: string) {
@@ -371,6 +505,7 @@ onBeforeUnmount(closeStream)
       :selected-id="selectedId"
       @select="selectRequirement"
       @create="showNew = true"
+      @knowledge="showKnowledge = true"
     />
 
     <main v-if="detail" class="main">
@@ -396,6 +531,9 @@ onBeforeUnmount(closeStream)
             打开需求目录
           </button>
           <button class="btn ghost" @click="showPicker = true">服务</button>
+          <button v-if="showGateConfirm" class="btn primary" @click="openGateConfirm">
+            确认第 {{ pendingGate?.step_no }} 步
+          </button>
           <button v-if="canAnswer" class="btn primary" @click="openGrill()">回答问题</button>
           <button v-else-if="canFinishGrill" class="btn primary" @click="openDevMode">结束问答</button>
           <button class="btn ghost" @click="showDocs = true">文档</button>
@@ -427,11 +565,16 @@ onBeforeUnmount(closeStream)
       <ChatPanel
         :messages="messages"
         :detail="detail"
-        :busy="acting"
+        :busy="acting || chatActive"
+        :chat-active="chatActive"
+        :chat-started-at="chatStartedAt"
+        :chat-logs="chatLogs"
+        :stopping="stopping"
         @send="send"
         @confirm="confirm"
         @run="runStep"
         @open-questions="openGrill"
+        @stop="stopChat"
       />
     </main>
 
@@ -474,6 +617,12 @@ onBeforeUnmount(closeStream)
       @close="showDocs = false"
     />
 
+    <KnowledgeDialog
+      v-if="showKnowledge"
+      :requirement-id="selectedId || 0"
+      @close="showKnowledge = false"
+    />
+
     <GrillQuestionsDialog
       v-if="grillOpen && grillRound"
       :round="grillRound"
@@ -490,6 +639,16 @@ onBeforeUnmount(closeStream)
       :error="error"
       @close="showDev = false"
       @submit="finishGrill"
+    />
+
+    <ConfirmStepDialog
+      v-if="confirmOpen && pendingGate"
+      :step-no="pendingGate.step_no"
+      :message="gateMessage"
+      :busy="acting"
+      :error="error"
+      @close="confirmOpen = false"
+      @confirm="confirmGate"
     />
 
     <ServicePicker

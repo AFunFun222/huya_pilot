@@ -121,6 +121,26 @@ type Setting struct {
 	UpdatedAt int64  `json:"updated_at"`
 }
 
+type KnowledgeSkill struct {
+	ID                  int64  `json:"id"`
+	Name                string `json:"name"`
+	Description         string `json:"description"`
+	WhenToUse           string `json:"when_to_use"`
+	Content             string `json:"content"`
+	Tags                string `json:"tags"`
+	SourceRequirementID int64  `json:"source_requirement_id"`
+	CreatedAt           int64  `json:"created_at"`
+	UpdatedAt           int64  `json:"updated_at"`
+}
+
+type KnowledgeRecord struct {
+	ID                  int64  `json:"id"`
+	Content             string `json:"content"`
+	Tags                string `json:"tags"`
+	SourceRequirementID int64  `json:"source_requirement_id"`
+	CreatedAt           int64  `json:"created_at"`
+}
+
 type Detail struct {
 	Requirement  *Requirement        `json:"requirement"`
 	Steps        []*RequirementStep  `json:"steps"`
@@ -129,4 +149,5 @@ type Detail struct {
 	Candidates   []*ServiceCandidate `json:"candidates"`
 	MainService  string              `json:"main_service"`
 	MainDocsPath string              `json:"main_docs_path"`
+	ChatActive   bool                `json:"chat_active"`
 }

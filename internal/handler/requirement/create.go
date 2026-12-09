@@ -281,6 +281,7 @@ func (h *Get) Do(ctx context.Context) error {
 		return err
 	}
 	h.rsp.Detail = &model.Detail{Requirement: r, Steps: steps, Repos: repos, Artifacts: artifacts, Candidates: candidates}
+	h.rsp.Detail.ChatActive = h.deps.Engine.ChatActive(r.ID)
 	if len(repos) > 0 {
 		h.rsp.Detail.MainService = repos[0].ServiceName
 		h.rsp.Detail.MainDocsPath = flow.MainDocsDir(r.Name, repos[0])

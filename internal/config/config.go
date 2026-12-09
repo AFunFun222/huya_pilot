@@ -19,43 +19,45 @@ type Service struct {
 }
 
 type Config struct {
-	Bind                string            `yaml:"bind" json:"bind"`
-	Port                int               `yaml:"port" json:"port"`
-	DataDir             string            `yaml:"data_dir" json:"data_dir"`
-	CodeDir             string            `yaml:"code_dir" json:"code_dir"`
-	ClaudeBin           string            `yaml:"claude_bin" json:"claude_bin"`
-	BranchPrefix        string            `yaml:"branch_prefix" json:"branch_prefix"`
-	Concurrency         int               `yaml:"concurrency" json:"concurrency"`
-	StepTimeoutMinutes  int               `yaml:"step_timeout_minutes" json:"step_timeout_minutes"`
-	TestTimeoutMinutes  int               `yaml:"test_timeout_minutes" json:"test_timeout_minutes"`
-	CloneURLTemplate    string            `yaml:"clone_url_template" json:"clone_url_template"`
-	RepoGroupURL        string            `yaml:"repo_group_url" json:"repo_group_url"`
-	DefaultTestBranch   string            `yaml:"default_test_branch" json:"default_test_branch"`
-	ServiceSearchGroups []string          `yaml:"service_search_groups" json:"service_search_groups"`
-	LocalSearchRoots    []string          `yaml:"local_search_roots" json:"local_search_roots"`
-	GitLabAPIURL        string            `yaml:"gitlab_api_url" json:"gitlab_api_url"`
-	GitLabToken         string            `yaml:"gitlab_token" json:"-"`
-	BranchTargets       map[string]string `yaml:"branch_targets" json:"branch_targets"`
-	CommonServices      []string          `yaml:"common_services" json:"common_services"`
-	Services            []Service         `yaml:"services" json:"services"`
+	Bind                 string            `yaml:"bind" json:"bind"`
+	Port                 int               `yaml:"port" json:"port"`
+	DataDir              string            `yaml:"data_dir" json:"data_dir"`
+	CodeDir              string            `yaml:"code_dir" json:"code_dir"`
+	ClaudeBin            string            `yaml:"claude_bin" json:"claude_bin"`
+	BranchPrefix         string            `yaml:"branch_prefix" json:"branch_prefix"`
+	Concurrency          int               `yaml:"concurrency" json:"concurrency"`
+	StepTimeoutMinutes   int               `yaml:"step_timeout_minutes" json:"step_timeout_minutes"`
+	TestTimeoutMinutes   int               `yaml:"test_timeout_minutes" json:"test_timeout_minutes"`
+	CloneURLTemplate     string            `yaml:"clone_url_template" json:"clone_url_template"`
+	RepoGroupURL         string            `yaml:"repo_group_url" json:"repo_group_url"`
+	DefaultTestBranch    string            `yaml:"default_test_branch" json:"default_test_branch"`
+	AutoResolveConflicts bool              `yaml:"auto_resolve_conflicts" json:"auto_resolve_conflicts"`
+	ServiceSearchGroups  []string          `yaml:"service_search_groups" json:"service_search_groups"`
+	LocalSearchRoots     []string          `yaml:"local_search_roots" json:"local_search_roots"`
+	GitLabAPIURL         string            `yaml:"gitlab_api_url" json:"gitlab_api_url"`
+	GitLabToken          string            `yaml:"gitlab_token" json:"-"`
+	BranchTargets        map[string]string `yaml:"branch_targets" json:"branch_targets"`
+	CommonServices       []string          `yaml:"common_services" json:"common_services"`
+	Services             []Service         `yaml:"services" json:"services"`
 }
 
 func Default(dataDir string) *Config {
 	return &Config{
-		Bind:               constant.DefaultBind,
-		Port:               constant.DefaultPort,
-		DataDir:            dataDir,
-		CodeDir:            constant.DefaultCodeDir,
-		ClaudeBin:          "claude",
-		BranchPrefix:       constant.DefaultBranchPrefix,
-		Concurrency:        constant.DefaultConcurrency,
-		StepTimeoutMinutes: constant.DefaultStepTimeoutMinutes,
-		TestTimeoutMinutes: constant.DefaultTestTimeoutMinutes,
-		CloneURLTemplate:   constant.DefaultCloneURLTemplate,
-		RepoGroupURL:       constant.DefaultRepoGroupURL,
-		DefaultTestBranch:  constant.DefaultTestBranch,
-		LocalSearchRoots:   []string{"~/goCode", "~/GolandProjects", "~/workspace"},
-		GitLabAPIURL:       constant.DefaultGitLabAPIURL,
+		Bind:                 constant.DefaultBind,
+		Port:                 constant.DefaultPort,
+		DataDir:              dataDir,
+		CodeDir:              constant.DefaultCodeDir,
+		ClaudeBin:            "claude",
+		BranchPrefix:         constant.DefaultBranchPrefix,
+		Concurrency:          constant.DefaultConcurrency,
+		StepTimeoutMinutes:   constant.DefaultStepTimeoutMinutes,
+		TestTimeoutMinutes:   constant.DefaultTestTimeoutMinutes,
+		CloneURLTemplate:     constant.DefaultCloneURLTemplate,
+		RepoGroupURL:         constant.DefaultRepoGroupURL,
+		DefaultTestBranch:    constant.DefaultTestBranch,
+		AutoResolveConflicts: true,
+		LocalSearchRoots:     []string{"~/goCode", "~/GolandProjects", "~/workspace"},
+		GitLabAPIURL:         constant.DefaultGitLabAPIURL,
 		BranchTargets: map[string]string{
 			constant.StoreServiceName: constant.DefaultStoreTestBranch,
 		},

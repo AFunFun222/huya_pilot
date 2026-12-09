@@ -75,6 +75,7 @@ test_timeout_minutes: 30
 clone_url_template: git@git.huya.info:projecta/%s.git
 repo_group_url: https://git.huya.info/projecta
 default_test_branch: feature/test
+auto_resolve_conflicts: true
 local_search_roots: [~/goCode, ~/GolandProjects, ~/workspace]
 gitlab_api_url: https://git.huya.info/api/v4
 # gitlab_token: 建议用环境变量 GITLAB_TOKEN 提供，不要写进配置文件
@@ -113,6 +114,8 @@ services:
 7. 第 12 步在确认框填 `a` 或 `b` 选择监控方案，生成 Prompt 与 HTML 报告模板。
 8. 需要补服务时，点右上角「服务」，系统会给出候选与证据。
 9. 删除需求：点右上角「删除」，弹窗中输入完整需求名确认后，会移除该需求在项目中的全部记录，并删除 `<code_dir>/<分支名>` 工作区目录（含已克隆的服务仓）。若流程正在执行，会先强制终止相关进程再删除。
+10. 经验库：点左下角「经验库」，可把当前需求会话沉淀为 **1 个 Skill** + 若干 RAG 记录；同一会话重复沉淀会覆盖旧的 Skill 与记录。之后各步骤与对话会按服务名/模块/关键词自动检索并注入相关经验，也可以在弹窗中查看、编辑或删除条目。「让 Agent 优化」可勾选多个 Skill 并输入要求，由 Agent 重写描述、适用场景、内容与标签（名称保持不变）。
+11. 停止对话：Agent 执行中，聊天框的「发送」会变成「停止执行」，点击会立即取消当前 claude 子进程并保留流程状态；也可以点执行卡片上的「停止执行」。
 
 ## 红线
 

@@ -1,6 +1,6 @@
 <script setup lang="ts">
-import { nextTick, ref, watch } from 'vue'
-import type { Detail, Message } from '../types'
+import { computed, nextTick, onBeforeUnmount, onMounted, ref, watch } from 'vue'
+import type { ChatLog, Detail, Message } from '../types'
 import MessageItem from './MessageItem.vue'
 import GateCard from './GateCard.vue'
 
@@ -8,6 +8,10 @@ const props = defineProps<{
   messages: Message[]
   detail: Detail | null
   busy: boolean
+  chatActive: boolean
+  chatStartedAt: number
+  chatLogs: ChatLog[]
+  stopping: boolean
 }>()
 
 const emit = defineEmits<{
@@ -15,13 +19,35 @@ const emit = defineEmits<{
   (e: 'confirm', step: number, decision: string, comment: string): void
   (e: 'run', step: number): void
   (e: 'openQuestions', message: Message): void
+  (e: 'stop'): void
 }>()
 
 const draft = ref('')
 const chatBody = ref<HTMLElement | null>(null)
+const now = ref(Date.now())
+let timer: number | undefined
+
+onMounted(() => {
+  timer = window.setInterval(() => {
+    now.value = Date.now()
+  }, 1000)
+})
+
+onBeforeUnmount(() => {
+  if (timer) window.clearInterval(timer)
+})
+
+const elapsed = computed(() => {
+  if (!props.chatActive || !props.chatStartedAt) return ''
+  const total = Math.max(0, Math.floor(now.value / 1000) - props.chatStartedAt)
+  const minutes = Math.floor(total / 60)
+  const seconds = total % 60
+  if (minutes >= 60) return `${Math.floor(minutes / 60)}h${String(minutes % 60).padStart(2, '0')}m`
+  return `${String(minutes).padStart(2, '0')}:${String(seconds).padStart(2, '0')}`
+})
 
 watch(
-  () => props.messages.length,
+  () => [props.messages.length, props.chatLogs.length, props.chatActive],
   async () => {
     await nextTick()
     if (chatBody.value) chatBody.value.scrollTop = chatBody.value.scrollHeight
@@ -63,6 +89,7 @@ function onGateRun(step: number) {
           :message="m"
           :step="stepFor(m.related_step)"
           :disabled="busy"
+          :interactive="false"
           @confirm="onGateConfirm"
           @run="onGateRun"
         />
@@ -75,6 +102,22 @@ function onGateRun(step: number) {
         </div>
         <MessageItem v-else :message="m" />
       </template>
+
+      <div v-if="chatActive" class="chat-live">
+        <div class="chat-live-head">
+          <span class="spinner"></span>
+          Agent 正在执行
+          <span v-if="elapsed"> · {{ elapsed }}</span>
+          <button class="btn ghost tiny chat-live-stop" :disabled="stopping" @click="emit('stop')">
+            {{ stopping ? '停止中…' : '停止执行' }}
+          </button>
+        </div>
+        <div v-if="!chatLogs.length" class="chat-live-line">等待模型响应…</div>
+        <div v-for="(log, idx) in chatLogs" :key="idx" class="chat-live-line">
+          <span class="chat-live-tag" :class="log.kind">{{ log.kind === 'thought' ? '思考' : '执行' }}</span>
+          <span class="chat-live-text">{{ log.text }}</span>
+        </div>
+      </div>
     </div>
   </div>
 
@@ -86,7 +129,10 @@ function onGateRun(step: number) {
         :disabled="busy"
         @keydown.enter.exact.prevent="send"
       ></textarea>
-      <button class="btn primary" :disabled="busy || !draft.trim()" @click="send">发送</button>
+      <button v-if="chatActive" class="btn danger" :disabled="stopping" @click="emit('stop')">
+        {{ stopping ? '停止中…' : '停止执行' }}
+      </button>
+      <button v-else class="btn primary" :disabled="busy || !draft.trim()" @click="send">发送</button>
     </div>
   </div>
 </template>

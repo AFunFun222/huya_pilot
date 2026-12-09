@@ -11,6 +11,7 @@ defineProps<{
 const emit = defineEmits<{
   (e: 'select', id: number): void
   (e: 'create'): void
+  (e: 'knowledge'): void
 }>()
 
 const statusText: Record<string, string> = {
@@ -93,6 +94,7 @@ function statusLabel(status: string): string {
     </div>
 
     <div class="sidebar-footer">
+      <button class="btn ghost full" @click="emit('knowledge')">经验库</button>
       <button class="btn primary full" @click="emit('create')">＋ 新建需求</button>
     </div>
   </aside>

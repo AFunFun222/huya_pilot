@@ -7,6 +7,7 @@ const props = defineProps<{
   message: Message
   step: Step | undefined
   disabled: boolean
+  interactive?: boolean
 }>()
 
 const emit = defineEmits<{
@@ -42,7 +43,7 @@ function act(decision: string) {
       {{ statusText }} · 第 {{ message.related_step }} 步
     </div>
     <div class="markdown" v-html="html"></div>
-    <template v-if="waiting && !disabled">
+    <template v-if="waiting && !disabled && interactive !== false">
       <textarea
         v-model="comment"
         placeholder="可选：修改意见；第 5 步填 tdd / sdd，第 12 步填 a / b"
