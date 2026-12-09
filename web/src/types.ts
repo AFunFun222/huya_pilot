@@ -107,6 +107,11 @@ export interface OptimizeResult {
   summary: string
 }
 
+export interface ExecutionRecord {
+  path: string
+  content: string
+}
+
 export interface Message {
   id: number
   requirement_id: number

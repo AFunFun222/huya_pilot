@@ -31,12 +31,12 @@ func Build(step int, c StepContext) string {
 	switch step {
 	case constant.StepReqDoc:
 		return header + fmt.Sprintf(`
-任务：把需求描述整理成结构化 Markdown，写入 %s/需求描述.md。
+任务：把需求描述整理成结构化 Markdown，直接作为本次回复输出，不要写文件（系统会汇总到执行记录）。
 需求原始描述：
 ---
 %s
 ---
-文档必须包含：背景、目标、范围（做/不做）、验收点、涉及服务、风险与依赖。若原始描述为空，则基于需求名称与涉及服务起草，并在文末列出需要用户在后续问答中确认的问题。不要改动任何代码。`, c.DocsDir, c.Description)
+文档必须包含：背景、目标、范围（做/不做）、验收点、涉及服务、风险与依赖。若原始描述为空，则基于需求名称与涉及服务起草，并在文末列出需要用户在后续问答中确认的问题。不要改动任何代码。`, c.Description)
 	case constant.StepParse:
 		return header + fmt.Sprintf(`
 任务：扫描 %s 与 %s 下的 .pdf、.xlsx、.png、.jpg 文件并解析：
@@ -51,18 +51,18 @@ func Build(step int, c StepContext) string {
 先判断各服务仓是否存在 .codegraph；存在则使用 codegraph 做影响面分析，不存在则用代码检索并注明。
 输出 %s/需求分析报告.md，必须包含：目标与范围、非目标、涉及服务/模块/接口清单、影响面与风险、任务拆解、验收标准。`, c.DocsDir)
 	case constant.StepGrill:
-		return header + fmt.Sprintf(`
+		return header + `
 任务：调用 skill /mattpocock-skills:grill-with-docs 与用户进行两轮以上问答。
 首轮只问「对需求文档的理解」：范围、边界、歧义、验收点。
 次轮只问「对具体实现的理解」：模块改动、接口与数据结构、迁移、测试策略。
 规则：每轮只问问题并等待用户回答，禁止自问自答；至少完成两轮。
 问答结束后，基于「升级已有功能 or 近乎全新模块」推荐 TDD 或 SDD，并说明理由，等待用户选择。
-把完整问答与推荐写入 %s/问答记录.md。`, c.DocsDir) + grillQuestionsHint
+不要把问答记录写入文件，系统会汇总完整对话到执行记录。` + grillQuestionsHint
 	case constant.StepRadius:
-		return header + fmt.Sprintf(`
+		return header + `
 任务：重新审查当前实现方案是否满足「最小修改半径」。
 逐项检查：是否触碰无关模块或公共库、是否有更小替代方案、是否影响已有接口/数据结构/SQL、是否可加开关降级。
-输出 %s/最小修改半径评审.md，列出计划改动文件、风险等级、替代方案与结论。`, c.DocsDir)
+把完整评审作为本次回复输出，列出计划改动文件、风险等级、替代方案与结论；不要写文件。`
 	case constant.StepSplit:
 		return header + fmt.Sprintf(`
 任务：把 %s/需求分析报告.md 拆分为多个可独立执行的子文档，放入 %s/%s/。
@@ -87,24 +87,23 @@ func Build(step int, c StepContext) string {
    - 金额/精度用 int64(×10000) 或 decimal，禁止浮点；
    - 定时任务用 updateTime；
    - 不主动生成 _test.go，测试统一下一步处理。
-禁止 commit/push/merge，禁止发布。完成后输出 %s/编码说明.md，列出各仓改动文件、接口变更、兼容性说明。`, dev, c.DocsDir)
+禁止 commit/push/merge，禁止发布。SQL 与配置变更只整理到文档，不要在仓库中创建多个 SQL 文件；统一留给第 9 步输出到 config/<需求名>.sql。完成后把完整编码说明作为本次回复输出，列出各仓改动文件、接口变更、兼容性说明；不要写文件。`, dev)
 	case constant.StepConfig:
 		return header + fmt.Sprintf(`
-任务：整理本次新增或变更的数据库与配置，分别输出：
-1. %s/%s/%s.sql（不使用 NOT NULL，使用 DEFAULT；附索引检查结论）；
-2. %s/%s/%s_apollo.yaml；
-3. %s/%s/%s_trpc_go.yaml。
-配置项需注明默认值、作用域、回滚方式。不要执行数据库变更。`, c.DocsDir, constant.DocConfigDirName, c.RequirementName,
-			c.DocsDir, constant.DocConfigDirName, c.RequirementName,
+任务：整理本次新增或变更的数据库与 Apollo 配置，按需输出：
+1. 若本次涉及表结构或数据迁移，输出 %s/%s/%s.sql（不使用 NOT NULL，使用 DEFAULT；附索引检查结论）；没有数据库变更则跳过，不要生成空文件。
+2. 输出 %s/%s/%s_apollo.yaml，写明本次新增/变更的 Apollo 配置项，注明默认值、作用域、回滚方式；即使没有新配置，也用它说明「本次无 Apollo 变更」以及需要人工确认的配置。
+所有数据库变更必须合并到这一份 SQL 文件中，禁止创建多个 .sql 文件。
+不要生成 trpc_go.yaml。不要执行数据库变更或配置变更。`, c.DocsDir, constant.DocConfigDirName, c.RequirementName,
 			c.DocsDir, constant.DocConfigDirName, c.RequirementName)
 	case constant.StepTest:
-		return header + fmt.Sprintf(`
+		return header + `
 任务：为本次变更生成并执行单元测试。
 1. 计算各服务仓相对基线 commit 的 diff；
 2. 调用 skill /branch-diff-test-cases；若本机不存在该 skill，使用等价内置流程：按 diff 识别函数 → 边界分析 → 表驱动测试 → 编译验证；
 3. 仅在仓库目录内执行 go test，只跑受影响包，超时 30 分钟；不要修改业务逻辑；
-4. 输出 %s/测试报告.md：用例数、通过/失败、覆盖率（可得时）、失败详情、复现命令。
-禁止 commit/push。`, c.DocsDir)
+4. 把完整测试报告作为本次回复输出：用例数、通过/失败、覆盖率（可得时）、失败详情、复现命令；不要写文件。
+禁止 commit/push。`
 	case constant.StepDeliver:
 		return header + "任务：生成提交与发布草案，不执行任何 git 写操作。"
 	case constant.StepMonitor:
@@ -133,6 +132,7 @@ func ActionPrompt(userMessage, requirementName, workspace, docsDir, branch strin
 涉及服务：%s
 分支：%s
 硬性边界：只允许修改工作目录内的文件；禁止合并 master、禁止 push master、禁止发布生产环境、禁止 force push；代码改动必须遵守 /go-coding-standards。
+数据库变更统一写入「文档目录」下的 config/需求名.sql（仅一份），禁止创建多个 .sql 文件。
 用户指令：
 ---
 %s

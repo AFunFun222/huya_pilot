@@ -1096,6 +1096,23 @@ textarea:focus {
   padding-right: 6px;
 }
 
+.record-modal {
+  height: min(88vh, 900px);
+}
+
+.record-body {
+  padding-top: 4px;
+}
+
+.record-path {
+  max-width: 460px;
+  overflow: hidden;
+  color: var(--faint);
+  font-size: 11px;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
 @media (max-width: 720px) {
   .doc-body {
     flex-direction: column;
@@ -1395,6 +1412,21 @@ textarea:focus {
   justify-content: flex-end;
   gap: 8px;
   margin-top: 8px;
+}
+
+.split-option {
+  margin-bottom: 14px;
+  padding: 10px 12px;
+  border: 1px solid var(--border);
+  border-radius: 8px;
+}
+
+.split-option label {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  font-size: 13px;
+  cursor: pointer;
 }
 
 .know-name {

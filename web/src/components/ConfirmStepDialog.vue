@@ -11,11 +11,12 @@ const props = defineProps<{
 
 const emit = defineEmits<{
   (e: 'close'): void
-  (e: 'confirm', decision: string, comment: string): void
+  (e: 'confirm', decision: string, comment: string, skipSplit: boolean): void
 }>()
 
 const comment = ref('')
 const localError = ref('')
+const splitWanted = ref(true)
 const html = computed(() => marked.parse(props.message || '', { async: false }) as string)
 const placeholder = computed(() => {
   if (props.stepNo === 5) return '填写 tdd 或 sdd 选择开发模式；可补充说明'
@@ -29,7 +30,7 @@ function act(decision: string) {
     return
   }
   localError.value = ''
-  emit('confirm', decision, comment.value.trim())
+  emit('confirm', decision, comment.value.trim(), !splitWanted.value)
 }
 </script>
 
@@ -40,6 +41,14 @@ function act(decision: string) {
       <p class="modal-sub">确认后流程继续；也可以提交修改意见或打回重做。</p>
 
       <div v-if="message" class="markdown confirm-message" v-html="html"></div>
+
+      <div v-if="stepNo === 6" class="split-option">
+        <label>
+          <input v-model="splitWanted" type="checkbox" />
+          <span>需要拆分需求文档（生成「拆分/」子文档）</span>
+        </label>
+        <div class="field-hint">取消勾选则跳过第 7 步，直接进入编码。</div>
+      </div>
 
       <div class="field">
         <label>意见 / 备注</label>

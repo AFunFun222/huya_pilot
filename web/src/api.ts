@@ -6,6 +6,7 @@ import type {
   Detail,
   Doc,
   DocumentContent,
+  ExecutionRecord,
   KnowledgeData,
   Message,
   OptimizeResult,
@@ -79,10 +80,17 @@ export const api = {
   rollback(id: number, stepNo: number): Promise<void> {
     return request<void>(`/requirements/${id}/steps/${stepNo}/rollback`, { method: 'POST' })
   },
-  confirm(id: number, stepNo: number, decision: string, comment = '', services: string[] = []): Promise<void> {
+  confirm(
+    id: number,
+    stepNo: number,
+    decision: string,
+    comment = '',
+    services: string[] = [],
+    skipSplit = false,
+  ): Promise<void> {
     return request<void>(`/requirements/${id}/steps/${stepNo}/confirm`, {
       method: 'POST',
-      body: JSON.stringify({ decision, comment, services }),
+      body: JSON.stringify({ decision, comment, services, skip_split: skipSplit }),
     })
   },
   messages(id: number): Promise<Message[]> {
@@ -119,6 +127,9 @@ export const api = {
   },
   documentContent(id: number, path: string): Promise<DocumentContent> {
     return request<DocumentContent>(`/requirements/${id}/document?path=${encodeURIComponent(path)}`)
+  },
+  record(id: number): Promise<ExecutionRecord> {
+    return request<ExecutionRecord>(`/requirements/${id}/record`)
   },
   knowledge(): Promise<KnowledgeData> {
     return request<KnowledgeData>('/knowledge')

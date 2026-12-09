@@ -107,11 +107,12 @@ func (h *RunStep) After(ctx context.Context) error {
 }
 
 type ConfirmReq struct {
-	ID       int64    `json:"-"`
-	StepNo   int      `json:"step_no"`
-	Decision string   `json:"decision"`
-	Comment  string   `json:"comment"`
-	Services []string `json:"services"`
+	ID        int64    `json:"-"`
+	StepNo    int      `json:"step_no"`
+	Decision  string   `json:"decision"`
+	Comment   string   `json:"comment"`
+	Services  []string `json:"services"`
+	SkipSplit bool     `json:"skip_split"`
 }
 
 type ConfirmRsp struct{}
@@ -142,7 +143,7 @@ func (h *Confirm) Before(ctx context.Context) error {
 }
 
 func (h *Confirm) Do(ctx context.Context) error {
-	return h.deps.Engine.Confirm(ctx, h.req.ID, h.req.StepNo, h.req.Decision, h.req.Comment, h.req.Services)
+	return h.deps.Engine.Confirm(ctx, h.req.ID, h.req.StepNo, h.req.Decision, h.req.Comment, h.req.Services, h.req.SkipSplit)
 }
 
 func (h *Confirm) After(ctx context.Context) error {

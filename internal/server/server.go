@@ -56,6 +56,7 @@ func (s *Server) routes() {
 	s.mux.HandleFunc("POST /api/requirements/{id}/services/clone", s.cloneServices)
 	s.mux.HandleFunc("GET /api/requirements/{id}/artifacts", s.listArtifacts)
 	s.mux.HandleFunc("GET /api/requirements/{id}/document", s.readDocument)
+	s.mux.HandleFunc("GET /api/requirements/{id}/record", s.readRecord)
 	s.mux.HandleFunc("POST /api/requirements/{id}/reveal", s.revealRequirement)
 	s.mux.HandleFunc("GET /api/requirements/{id}/events", s.handleEvents)
 	s.mux.HandleFunc("GET /api/settings", s.getSettings)
@@ -182,15 +183,17 @@ func (s *Server) runStep(w http.ResponseWriter, r *http.Request) {
 
 func (s *Server) confirmStep(w http.ResponseWriter, r *http.Request) {
 	var body struct {
-		Decision string   `json:"decision"`
-		Comment  string   `json:"comment"`
-		Services []string `json:"services"`
+		Decision  string   `json:"decision"`
+		Comment   string   `json:"comment"`
+		Services  []string `json:"services"`
+		SkipSplit bool     `json:"skip_split"`
 	}
 	if err := handler.Bind(r, &body); err != nil {
 		handler.WriteError(w, err)
 		return
 	}
-	req := &reqhandler.ConfirmReq{ID: pathID(r), StepNo: pathStep(r), Decision: body.Decision, Comment: body.Comment, Services: body.Services}
+	req := &reqhandler.ConfirmReq{ID: pathID(r), StepNo: pathStep(r), Decision: body.Decision,
+		Comment: body.Comment, Services: body.Services, SkipSplit: body.SkipSplit}
 	rsp := &reqhandler.ConfirmRsp{}
 	h := reqhandler.NewConfirm(req, rsp, s.deps)
 	if err := basics.HandlerRequest(r.Context(), h); err != nil {
@@ -321,6 +324,17 @@ func (s *Server) readDocument(w http.ResponseWriter, r *http.Request) {
 	req := &reqhandler.DocumentReq{ID: pathID(r), Path: r.URL.Query().Get("path")}
 	rsp := &reqhandler.DocumentRsp{}
 	h := reqhandler.NewDocument(req, rsp, s.deps)
+	if err := basics.HandlerRequest(r.Context(), h); err != nil {
+		handler.WriteError(w, err)
+		return
+	}
+	handler.WriteOK(w, rsp)
+}
+
+func (s *Server) readRecord(w http.ResponseWriter, r *http.Request) {
+	req := &reqhandler.RecordReq{ID: pathID(r)}
+	rsp := &reqhandler.RecordRsp{}
+	h := reqhandler.NewRecord(req, rsp, s.deps)
 	if err := basics.HandlerRequest(r.Context(), h); err != nil {
 		handler.WriteError(w, err)
 		return

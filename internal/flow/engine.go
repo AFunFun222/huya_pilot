@@ -210,7 +210,7 @@ func (e *Engine) runSingle(ctx context.Context, reqID int64, stepNo int, clean b
 	e.setReqStatus(ctx, reqID, constant.ReqStatusRunning, req.CurrentStep)
 }
 
-func (e *Engine) Confirm(ctx context.Context, reqID int64, stepNo int, decision, comment string, services []string) error {
+func (e *Engine) Confirm(ctx context.Context, reqID int64, stepNo int, decision, comment string, services []string, skipSplit bool) error {
 	if stepNo < constant.StepBranch || stepNo > constant.StepTotal {
 		return errs.New(errs.CodeInvalidParam, "步骤号非法")
 	}
@@ -257,6 +257,15 @@ func (e *Engine) Confirm(ctx context.Context, reqID int64, stepNo int, decision,
 			if mode := normalizeDevMode(comment); mode != "" {
 				req.DevMode = mode
 			}
+			messages, err := e.store.ListMessages(ctx, reqID, constant.MessageListLimit)
+			if err != nil {
+				mu.Unlock()
+				return err
+			}
+			if err := e.recordGrillConversation(req, messages); err != nil {
+				mu.Unlock()
+				return errs.Newf(errs.CodeInternal, "写入执行记录失败: %v", err)
+			}
 		}
 		st.Status = constant.StepStatusSucceeded
 		st.FinishedAt = now()
@@ -265,6 +274,17 @@ func (e *Engine) Confirm(ctx context.Context, reqID int64, stepNo int, decision,
 			return err
 		}
 		next := stepNo + 1
+		if stepNo == constant.StepRadius && skipSplit {
+			if splitStep, err := e.store.GetStep(ctx, reqID, constant.StepSplit); err == nil {
+				splitStep.Status = constant.StepStatusSkipped
+				splitStep.FinishedAt = now()
+				if err := e.store.UpdateStep(ctx, splitStep); err == nil {
+					e.publishStepEvent(ctx, reqID, splitStep, constant.EventStepFinished, map[string]any{"step_no": splitStep.StepNo, "status": splitStep.Status})
+					e.addMessage(ctx, reqID, constant.RoleAssistant, constant.MsgKindText, "已按你的选择跳过第 7 步「拆分需求文档」。", stepNo)
+				}
+			}
+			next = constant.StepCode
+		}
 		if next > constant.StepTotal {
 			req.CurrentStep = constant.StepTotal
 			req.Status = constant.ReqStatusCompleted
@@ -593,6 +613,12 @@ func (e *Engine) runClaudeStep(ctx context.Context, req *model.Requirement, st *
 			resText = stripGrillBlocks(res.Text)
 		}
 	}
+	switch st.StepNo {
+	case constant.StepReqDoc, constant.StepRadius, constant.StepCode, constant.StepTest:
+		if err := e.recordStepOutput(req, st.StepNo, resText); err != nil {
+			return false, errs.Newf(errs.CodeInternal, "写入执行记录失败: %v", err)
+		}
+	}
 	summary := id.Short(strings.TrimSpace(resText), constant.SummaryMaxRunes)
 	output, _ := json.Marshal(map[string]string{"summary": summary})
 	st.OutputJSON = string(output)
@@ -703,6 +729,13 @@ func (e *Engine) continueGrill(ctx context.Context, reqID int64, userMessage str
 
 // finishGrill marks the grilling step done with the recommended mode and starts the next step.
 func (e *Engine) finishGrill(ctx context.Context, req *model.Requirement, st *model.RequirementStep, mode string) error {
+	messages, err := e.store.ListMessages(ctx, req.ID, constant.MessageListLimit)
+	if err != nil {
+		return err
+	}
+	if err := e.recordGrillConversation(req, messages); err != nil {
+		return errs.Newf(errs.CodeInternal, "写入执行记录失败: %v", err)
+	}
 	st.Status = constant.StepStatusSucceeded
 	st.FinishedAt = now()
 	if err := e.store.UpdateStep(ctx, st); err != nil {

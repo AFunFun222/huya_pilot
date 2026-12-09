@@ -11,6 +11,7 @@ import DevModeDialog from './components/DevModeDialog.vue'
 import DocumentViewer from './components/DocumentViewer.vue'
 import GrillQuestionsDialog from './components/GrillQuestionsDialog.vue'
 import KnowledgeDialog from './components/KnowledgeDialog.vue'
+import RecordViewer from './components/RecordViewer.vue'
 import ServicePicker from './components/ServicePicker.vue'
 import WelcomePanel from './components/WelcomePanel.vue'
 import { api } from './api'
@@ -30,6 +31,7 @@ const acting = ref(false)
 const showNew = ref(false)
 const showDelete = ref(false)
 const showDocs = ref(false)
+const showRecord = ref(false)
 const showKnowledge = ref(false)
 const showDev = ref(false)
 const confirmOpen = ref(false)
@@ -254,6 +256,7 @@ async function selectRequirement(id: number) {
   showPicker.value = false
   showDelete.value = false
   showDocs.value = false
+  showRecord.value = false
   showKnowledge.value = false
   showDev.value = false
   confirmOpen.value = false
@@ -397,11 +400,11 @@ function openGateConfirm() {
   confirmOpen.value = true
 }
 
-async function confirmGate(decision: string, comment: string) {
+async function confirmGate(decision: string, comment: string, skipSplit: boolean) {
   const step = pendingGate.value?.step_no
   if (!selectedId.value || !step) return
   await withAction(async () => {
-    await api.confirm(selectedId.value as number, step, decision, comment)
+    await api.confirm(selectedId.value as number, step, decision, comment, [], skipSplit)
     confirmOpen.value = false
     await Promise.all([refreshDetail(), refreshMessages(), refreshList()])
   })
@@ -537,6 +540,7 @@ onBeforeUnmount(closeStream)
           <button v-if="canAnswer" class="btn primary" @click="openGrill()">回答问题</button>
           <button v-else-if="canFinishGrill" class="btn primary" @click="openDevMode">结束问答</button>
           <button class="btn ghost" @click="showDocs = true">文档</button>
+          <button class="btn ghost" @click="showRecord = true">执行记录</button>
           <button class="btn" @click="openDrawer(detail.requirement.current_step)">执行详情</button>
           <button class="btn primary" :disabled="acting || !canStart" @click="start">{{ startLabel }}</button>
           <button
@@ -609,6 +613,12 @@ onBeforeUnmount(closeStream)
       :error="error"
       @close="showDelete = false"
       @submit="deleteRequirement"
+    />
+
+    <RecordViewer
+      v-if="showRecord && selectedId"
+      :requirement-id="selectedId || 0"
+      @close="showRecord = false"
     />
 
     <DocumentViewer
