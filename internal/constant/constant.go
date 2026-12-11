@@ -96,8 +96,8 @@ const (
 	StepGrill   = 5
 	StepRadius  = 6
 	StepSplit   = 7
-	StepCode    = 8
-	StepConfig  = 9
+	StepConfig  = 8
+	StepCode    = 9
 	StepTest    = 10
 	StepDeliver = 11
 	StepMonitor = 12

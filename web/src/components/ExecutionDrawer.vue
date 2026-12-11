@@ -12,6 +12,7 @@ const emit = defineEmits<{
   (e: 'close'): void
   (e: 'run', step: number, clean: boolean): void
   (e: 'rollback', step: number): void
+  (e: 'skip', step: number): void
 }>()
 
 const body = ref<HTMLElement | null>(null)
@@ -239,6 +240,14 @@ async function copyPath(path: string) {
           @click="emit('rollback', stepNo)"
         >
           回退到此步
+        </button>
+        <button
+          class="btn"
+          :disabled="!stepNo || stepRunning || (stepNo > 0 && stepNo > detail.requirement.current_step)"
+          title="跳过本步并进入下一步"
+          @click="emit('skip', stepNo)"
+        >
+          跳过本步
         </button>
         <button class="btn" :disabled="!stepNo" @click="emit('run', stepNo, false)">重跑</button>
         <button class="btn ghost" :disabled="!stepNo" @click="emit('run', stepNo, true)">干净重跑</button>

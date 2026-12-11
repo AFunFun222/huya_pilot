@@ -19,12 +19,27 @@ const titles = [
   '问答',
   '半径复查',
   '拆分',
-  '编码',
   '配置',
+  '编码',
   '测试',
   '交付',
   '监控',
 ]
+
+const keyTitles: Record<string, string> = {
+  branch: '分支',
+  requirement_md: '需求文档',
+  parse: '解析',
+  analysis: '分析',
+  grill: '问答',
+  review_radius: '半径复查',
+  split: '拆分',
+  config_docs: '配置',
+  code: '编码',
+  test: '测试',
+  deliver: '交付',
+  monitor: '监控',
+}
 
 const now = ref(Date.now())
 let timer: number | undefined
@@ -39,8 +54,8 @@ onBeforeUnmount(() => {
   if (timer) window.clearInterval(timer)
 })
 
-function title(no: number): string {
-  return titles[no - 1] || ''
+function title(s: Step): string {
+  return keyTitles[s.step_key] || titles[s.step_no - 1] || ''
 }
 
 function elapsed(startedAt: number): string {
@@ -62,10 +77,10 @@ function elapsed(startedAt: number): string {
       :key="s.id"
       class="step"
       :class="[s.status, { current: s.step_no === current }]"
-      :title="`第 ${s.step_no} 步 · ${title(s.step_no)} · ${s.status}${s.status === 'running' ? ' · 已用时 ' + elapsed(s.started_at) : ''}`"
+      :title="`第 ${s.step_no} 步 · ${title(s)} · ${s.status}${s.status === 'running' ? ' · 已用时 ' + elapsed(s.started_at) : ''}`"
       @click="emit('select', s.step_no)"
     >
-      <span class="no">{{ s.step_no }}</span>{{ title(s.step_no) }}
+      <span class="no">{{ s.step_no }}</span>{{ title(s) }}
       <span v-if="s.status === 'running'" class="step-live">
         <span class="spinner"></span>{{ elapsed(s.started_at) }}
       </span>

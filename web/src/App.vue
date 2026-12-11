@@ -28,6 +28,7 @@ const chatLogs = ref<ChatLog[]>([])
 const stopping = ref(false)
 const error = ref('')
 const acting = ref(false)
+const stoppingStep = ref(false)
 const showNew = ref(false)
 const showDelete = ref(false)
 const showDocs = ref(false)
@@ -93,6 +94,11 @@ const canFinishGrill = computed(() => {
     hasQuestions && !latestGrill.value && d.requirement.current_step === 5 && step?.status === 'waiting_human'
   )
 })
+const currentStep = computed(() => {
+  const d = detail.value
+  if (!d) return null
+  return d.steps.find((s) => s.step_no === d.requirement.current_step) || null
+})
 const recommendedDevMode = computed(() => {
   for (let i = messages.value.length - 1; i >= 0; i--) {
     const m = messages.value[i]
@@ -140,6 +146,12 @@ async function refreshDetail() {
 async function refreshMessages() {
   if (!selectedId.value) return
   messages.value = await api.messages(selectedId.value)
+}
+
+async function refreshAll() {
+  await withAction(async () => {
+    await Promise.all([refreshList(), refreshDetail(), refreshMessages()])
+  })
 }
 
 function closeStream() {
@@ -343,9 +355,6 @@ async function send(text: string) {
   if (!selectedId.value) return
   await withAction(async () => {
     await api.sendMessage(selectedId.value as number, text)
-    chatActive.value = true
-    chatStartedAt.value = Math.floor(Date.now() / 1000)
-    chatLogs.value = []
     await refreshMessages()
   })
 }
@@ -356,9 +365,54 @@ async function stopChat() {
   try {
     await api.stopChat(selectedId.value as number)
   } catch (e) {
-    error.value = e instanceof Error ? e.message : '停止失败'
+    const message = e instanceof Error ? e.message : '停止失败'
+    if (message.includes('没有正在执行')) {
+      chatActive.value = false
+      chatLogs.value = []
+    } else {
+      error.value = message
+    }
+  } finally {
     stopping.value = false
   }
+}
+
+async function stopCurrentStep() {
+  const step = currentStep.value
+  if (!selectedId.value || !step || stoppingStep.value) return
+  stoppingStep.value = true
+  error.value = ''
+  try {
+    await api.stopStep(selectedId.value, step.step_no)
+    chatActive.value = false
+    chatLogs.value = []
+    await Promise.all([refreshDetail(), refreshMessages(), refreshList()])
+  } catch (e) {
+    error.value = e instanceof Error ? e.message : '停止步骤失败'
+  } finally {
+    stoppingStep.value = false
+  }
+}
+
+async function skipStep(step: number) {
+  if (!selectedId.value || !step) return
+  if (!window.confirm(`跳过第 ${step} 步？`)) return
+  await withAction(async () => {
+    await api.skipStep(selectedId.value as number, step)
+    drawerOpen.value = false
+    confirmOpen.value = false
+    await Promise.all([refreshDetail(), refreshMessages(), refreshList()])
+  })
+}
+
+async function skipPendingGate() {
+  const step = pendingGate.value?.step_no
+  if (!selectedId.value || !step) return
+  await withAction(async () => {
+    await api.skipStep(selectedId.value as number, step)
+    confirmOpen.value = false
+    await Promise.all([refreshDetail(), refreshMessages(), refreshList()])
+  })
 }
 
 function parseGrill(message: Message): GrillRound | null {
@@ -524,6 +578,9 @@ onBeforeUnmount(closeStream)
           </div>
         </div>
         <div class="topbar-actions">
+          <button class="btn ghost" :disabled="acting" title="刷新需求、步骤与消息" @click="refreshAll">
+            刷新
+          </button>
           <button
             v-if="detail.repos.length"
             class="btn ghost"
@@ -543,6 +600,14 @@ onBeforeUnmount(closeStream)
           <button class="btn ghost" @click="showRecord = true">执行记录</button>
           <button class="btn" @click="openDrawer(detail.requirement.current_step)">执行详情</button>
           <button class="btn primary" :disabled="acting || !canStart" @click="start">{{ startLabel }}</button>
+          <button
+            v-if="currentStep?.status === 'running'"
+            class="btn danger"
+            :disabled="acting || stoppingStep"
+            @click="stopCurrentStep"
+          >
+            {{ stoppingStep ? '停止中…' : '停止本步' }}
+          </button>
           <button
             v-if="['running', 'waiting_human', 'failed'].includes(detail.requirement.status)"
             class="btn danger"
@@ -594,6 +659,7 @@ onBeforeUnmount(closeStream)
       @close="drawerOpen = false"
       @run="runStep"
       @rollback="rollbackStep"
+      @skip="skipStep"
     />
 
     <NewRequirementDialog
@@ -659,6 +725,7 @@ onBeforeUnmount(closeStream)
       :error="error"
       @close="confirmOpen = false"
       @confirm="confirmGate"
+      @skip="skipPendingGate"
     />
 
     <ServicePicker

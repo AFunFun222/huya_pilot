@@ -12,11 +12,12 @@ const props = defineProps<{
 const emit = defineEmits<{
   (e: 'close'): void
   (e: 'confirm', decision: string, comment: string, skipSplit: boolean): void
+  (e: 'skip'): void
 }>()
 
 const comment = ref('')
 const localError = ref('')
-const splitWanted = ref(true)
+const splitWanted = ref(false)
 const html = computed(() => marked.parse(props.message || '', { async: false }) as string)
 const placeholder = computed(() => {
   if (props.stepNo === 5) return '填写 tdd 或 sdd 选择开发模式；可补充说明'
@@ -47,7 +48,7 @@ function act(decision: string) {
           <input v-model="splitWanted" type="checkbox" />
           <span>需要拆分需求文档（生成「拆分/」子文档）</span>
         </label>
-        <div class="field-hint">取消勾选则跳过第 7 步，直接进入编码。</div>
+        <div class="field-hint">默认不拆分；勾选后才执行第 7 步，否则跳过并直接进入第 8 步配置文档。</div>
       </div>
 
       <div class="field">
@@ -59,6 +60,7 @@ function act(decision: string) {
 
       <div class="modal-actions">
         <button class="btn ghost" :disabled="busy" @click="emit('close')">取消</button>
+        <button class="btn ghost" :disabled="busy" @click="emit('skip')">跳过本步</button>
         <button class="btn ghost" :disabled="busy" @click="act('redo')">打回重做</button>
         <button class="btn" :disabled="busy" @click="act('revise')">提交修改意见</button>
         <button class="btn primary" :disabled="busy" @click="act('approve')">

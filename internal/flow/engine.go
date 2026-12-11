@@ -283,7 +283,7 @@ func (e *Engine) Confirm(ctx context.Context, reqID int64, stepNo int, decision,
 					e.addMessage(ctx, reqID, constant.RoleAssistant, constant.MsgKindText, "已按你的选择跳过第 7 步「拆分需求文档」。", stepNo)
 				}
 			}
-			next = constant.StepCode
+			next = constant.StepConfig
 		}
 		if next > constant.StepTotal {
 			req.CurrentStep = constant.StepTotal
@@ -378,6 +378,55 @@ func (e *Engine) Cancel(ctx context.Context, reqID int64) error {
 		return err
 	}
 	e.publishRequirement(ctx, reqID)
+	return nil
+}
+
+// StopStep cancels the currently running step and leaves the requirement failed so it can be retried.
+func (e *Engine) StopStep(ctx context.Context, reqID int64, stepNo int) error {
+	req, err := e.store.GetRequirement(ctx, reqID)
+	if err != nil {
+		return err
+	}
+	if req.CurrentStep != stepNo {
+		return errs.New(errs.CodeConflict, "只能停止当前执行中的步骤")
+	}
+	st, err := e.store.GetStep(ctx, reqID, stepNo)
+	if err != nil {
+		return err
+	}
+	if st.Status != constant.StepStatusRunning {
+		return errs.New(errs.CodeConflict, "该步骤当前不在执行中")
+	}
+	if v, ok := e.cancels.Load(reqID); ok {
+		if cancel, ok := v.(context.CancelFunc); ok {
+			cancel()
+		}
+	}
+	waitCtx, cancel := context.WithTimeout(ctx, time.Duration(constant.StopWaitTimeoutSec)*time.Second)
+	defer cancel()
+	mu := e.lockFor(reqID)
+	acquired := make(chan struct{})
+	go func() {
+		mu.Lock()
+		mu.Unlock()
+		close(acquired)
+	}()
+	select {
+	case <-acquired:
+	case <-waitCtx.Done():
+		return errs.New(errs.CodeConflict, "等待步骤停止超时，请稍后重试")
+	}
+	if cur, err := e.store.GetStep(ctx, reqID, stepNo); err == nil && cur.Status == constant.StepStatusRunning {
+		cur.Status = constant.StepStatusFailed
+		cur.ErrorMsg = "已停止执行"
+		cur.FinishedAt = now()
+		_ = e.store.UpdateStep(ctx, cur)
+	}
+	if r, err := e.store.GetRequirement(ctx, reqID); err == nil && r.Status == constant.ReqStatusRunning {
+		r.Status = constant.ReqStatusFailed
+		_ = e.store.UpdateRequirement(ctx, r)
+		e.publishRequirement(ctx, reqID)
+	}
 	return nil
 }
 
@@ -515,12 +564,16 @@ func (e *Engine) executeStepLocked(ctx context.Context, req *model.Requirement, 
 		gate, err = e.runClaudeStep(ctx, req, st, clean)
 	}
 	if err != nil {
+		msg := errs.MessageOf(err)
+		if ctx.Err() != nil {
+			msg = "已停止执行"
+		}
 		st.Status = constant.StepStatusFailed
-		st.ErrorMsg = errs.MessageOf(err)
+		st.ErrorMsg = msg
 		st.FinishedAt = now()
 		_ = e.store.UpdateStep(ctx, st)
 		e.addMessage(ctx, req.ID, constant.RoleAssistant, constant.MsgKindText,
-			"步骤「"+constant.StepTitle(st.StepNo)+"」失败："+st.ErrorMsg, st.StepNo)
+			"步骤「"+constant.StepTitle(st.StepNo)+"」"+msg+"。", st.StepNo)
 		e.publishStepEvent(ctx, req.ID, st, constant.EventStepFailed, map[string]any{"step_no": st.StepNo, "error": st.ErrorMsg})
 		return false, err
 	}
@@ -625,7 +678,7 @@ func (e *Engine) runClaudeStep(ctx context.Context, req *model.Requirement, st *
 	if summary != "" {
 		e.addMessage(ctx, req.ID, constant.RoleAssistant, constant.MsgKindResult, summary, st.StepNo)
 	}
-	return constant.IsGateStep(st.StepNo), nil
+	return e.cfg.ConfirmEveryStep || constant.IsGateStep(st.StepNo), nil
 }
 
 func (e *Engine) continueGrill(ctx context.Context, reqID int64, userMessage string) {
@@ -707,7 +760,7 @@ func (e *Engine) continueGrill(ctx context.Context, reqID int64, userMessage str
 		if text != "" {
 			e.addMessage(ctx, reqID, constant.RoleAssistant, constant.MsgKindText, text, st.StepNo)
 		}
-		if round == nil {
+		if round == nil && !e.cfg.ConfirmEveryStep {
 			if mode := extractDevMode(res.Text); mode != "" {
 				if err := e.finishGrill(ctx, req, st, mode); err != nil {
 					e.addMessage(ctx, reqID, constant.RoleAssistant, constant.MsgKindText, "自动进入下一步失败："+errs.MessageOf(err), st.StepNo)
@@ -783,6 +836,8 @@ func gateMessage(step int) string {
 	switch step {
 	case constant.StepBranch:
 		return "分支已创建并记录基线 commit，请确认后进入需求整理。"
+	case constant.StepReqDoc:
+		return "需求描述已生成并写入执行记录，请确认后进入解析整理。"
 	case constant.StepParse:
 		return "多格式文件已解析整理，请检查 需求解析整理.md 是否完整。"
 	case constant.StepAnalyze:
@@ -792,9 +847,11 @@ func gateMessage(step int) string {
 	case constant.StepRadius:
 		return "最小修改半径评审已生成，请确认方案是否可以进入编码。"
 	case constant.StepSplit:
-		return "拆分文档已生成，请检查「拆分」目录下的子文档，确认后进入编码。"
+		return "拆分文档已生成，请检查「拆分」目录下的子文档，确认后进入配置。"
+	case constant.StepConfig:
+		return "SQL 与 Apollo 配置文档已生成，请确认后进入编码。"
 	case constant.StepCode:
-		return "代码开发已完成，请检查各仓 diff 与编码说明，确认后进入配置文档与测试。"
+		return "代码开发已完成，请检查各仓 diff 与编码说明，确认后进入测试。"
 	case constant.StepTest:
 		return "测试报告已生成，请检查失败项；可要求修复后重跑。"
 	case constant.StepDeliver:

@@ -303,6 +303,8 @@ pending → running → succeeded
 
 ### 6.3 人工关卡（Gate）
 
+> `confirm_every_step` 默认开启：12 步中每一步执行完成后都会停在 `waiting_human`，人工确认后才执行下一步；设为 `false` 时恢复为仅内置关卡暂停。
+
 | Gate | 位置 | 人需要确认什么 |
 | --- | --- | --- |
 | G0 | 创建需求后 | 服务清单（含系统建议的漏配服务及证据） |
@@ -312,7 +314,7 @@ pending → running → succeeded
 | G4 | 第 5 步后 | 两轮问答完成，TDD/SDD 模式确认 |
 | G5 | 第 6 步后 | 最小修改半径方案通过 |
 | G5.5 | 第 7 步后 | 拆分文档覆盖完整、可直接执行 |
-| G6 | 第 8 步后 | 各仓代码变更完成，确认可进入配置文档与测试 |
+| G6 | 第 9 步后 | 各仓代码变更完成，确认可进入测试 |
 | G7 | 第 10 步后 | 测试报告通过（失败时可要求修复重跑） |
 | G8 | 第 11 步 | 逐仓确认 commit/push、合并测试分支、测试环境发布 |
 | G9 | 第 12 步 | 监控方案 a/b 选择（每次询问） |
@@ -396,14 +398,24 @@ pending → running → succeeded
 
 - 动作：把分析报告拆成多个可独立执行的子文档，放入新建 folder。
 - 产物：`docs/<需求名>/拆分/01-xxx.md`、`02-xxx.md`……每份含范围、验收点、涉及文件、依赖关系。
-- 关卡：G5.5（拆分结果确认）。是否执行拆分在确认第 6 步时勾选；取消勾选则跳过本步直接进入第 8 步。
+- 关卡：G5.5（拆分结果确认）。是否执行拆分在确认第 6 步时勾选，**默认不拆分**；勾选后才执行，否则跳过本步直接进入第 8 步（配置文档）。
 
-### Step 8 — 协议检索与编码
+### Step 8 — SQL 与配置文档
+
+- 动作：对本次新增/变更的数据库与 Apollo 配置按需产出文档：
+  - 若涉及表结构或数据迁移：`docs/<需求名>/config/<需求名>.sql`，不使用 `NOT NULL`，用 `DEFAULT`；附索引检查结论；**所有变更合并到这一份 SQL 文件，禁止拆成多个 .sql**；
+  - `docs/<需求名>/config/<需求名>_apollo.yaml`：Apollo 配置项、默认值、作用域、回滚方式；
+  - 不生成 `trpc_go.yaml`。
+- 要求：SQL 变更与代码变更一一对应；配置项注明默认值、作用域、回滚方式。
+- 关卡：无独立关卡；`confirm_every_step` 开启时本步也会暂停确认。
+
+### Step 9 — 协议检索与编码
 
 - 动作：
-  1. 若仓库存在 `.codegraph/`，调用 codegraph（MCP 或 `codegraph explore`）搜索已有协议与接口范式（handler 结构、错误码、RPC 定义、DAO 模式）；不存在则退回代码检索并在弹窗标注。
-  2. 调用 skill `/proto-interface` 进行开发。
-  3. 硬性约束：代码必须符合 `/go-coding-standards` 与全局 CLAUDE.md：
+  1. 先阅读 `docs/<需求名>/config/` 下的 SQL 与 Apollo 配置文档；
+  2. 若仓库存在 `.codegraph/`，调用 codegraph（MCP 或 `codegraph explore`）搜索已有协议与接口范式（handler 结构、错误码、RPC 定义、DAO 模式）；不存在则退回代码检索并在弹窗标注。
+  3. 调用 skill `/proto-interface` 进行开发。
+  4. 硬性约束：代码必须符合 `/go-coding-standards` 与全局 CLAUDE.md：
      - `handler.NewXXX` + Before-Do-After；
      - 统一 `errs.New(code, msg)`；
      - DAO 更新校验 affected rows；
@@ -414,17 +426,8 @@ pending → running → succeeded
      - 金额/精度用 `int64`(×10000) 或 decimal，禁止浮点；
      - 定时任务用 `updateTime`；
      - 不主动生成 `_test.go`（单测统一在 Step 10）。
-- 产物：各服务仓代码变更 + 执行记录中的「8. 编码说明」章节（改动文件清单、接口变更、兼容性说明）。
+- 产物：各服务仓代码变更 + 执行记录中的「9. 编码说明」章节（改动文件清单、接口变更、兼容性说明）。
 - 关卡：G6（逐仓确认 diff 摘要）。
-
-### Step 9 — SQL 与配置文档
-
-- 动作：对本次新增/变更的数据库与 Apollo 配置按需产出文档：
-  - 若涉及表结构或数据迁移：`docs/<需求名>/config/<需求名>.sql`，不使用 `NOT NULL`，用 `DEFAULT`；附索引检查结论；**所有变更合并到这一份 SQL 文件，禁止拆成多个 .sql**；
-  - `docs/<需求名>/config/<需求名>_apollo.yaml`：Apollo 配置项、默认值、作用域、回滚方式；
-  - 不生成 `trpc_go.yaml`。
-- 要求：SQL 变更与代码变更一一对应；配置项注明默认值、作用域、回滚方式。
-- 关卡：并入 G6。
 
 ### Step 10 — 单元测试与报告
 
@@ -617,6 +620,7 @@ claude -p "<step prompt>" \
 | POST | `/requirements/{id}/steps/{no}/confirm` | 关卡确认（body：{decision, comment}） |
 | POST | `/requirements/{id}/steps/{no}/skip` | 跳过 |
 | POST | `/requirements/{id}/steps/{no}/rollback` | 回退：重置该步及之后步骤为未开始 |
+| POST | `/requirements/{id}/steps/{no}/stop` | 停止当前执行中的步骤（不终止需求） |
 | GET | `/requirements/{id}/document?path=...` | 读取需求索引中的文档（Markdown 预览） |
 | GET | `/requirements/{id}/messages` | 消息历史 |
 | POST | `/requirements/{id}/messages` | 发送消息（问答、补充需求） |
@@ -693,7 +697,7 @@ SSE 事件类型：`requirement.updated`、`step.started`、`step.log`、`step.t
 - 多格式解析、需求分析、两轮 grill、模式选择、最小半径评审、文档拆分。
 - 验收：产出全部文档，关卡暂停/恢复正确。
 
-### M4 编码与测试（Step 8–10）
+### M4 配置、编码与测试（Step 8–10）
 
 - codegraph 检索、proto-interface 编码、配置文档、单测生成与执行、测试报告。
 - 验收：改动符合编码规范；测试报告含失败详情；关卡片可决策。

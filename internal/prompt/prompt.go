@@ -74,7 +74,8 @@ func Build(step int, c StepContext) string {
 		}
 		return header + fmt.Sprintf(`
 任务：按 %s 模式完成代码开发。
-1. 先在各服务仓执行 codegraph 检索（存在 .codegraph 时），参考项目已有协议、handler、错误码、DAO 范式；
+1. 先阅读 %s/%s/ 下的 SQL 与 Apollo 配置文档，确保代码与配置一致；
+2. 在各服务仓执行 codegraph 检索（存在 .codegraph 时），参考项目已有协议、handler、错误码、DAO 范式；
 2. 调用 skill /proto-interface 实现接口；
 3. 代码必须严格符合 skill /go-coding-standards 与全局 CLAUDE.md（若该 skill 在本机不可用，则严格按下述规则执行）：
    - handler.NewXXX + Before-Do-After；
@@ -87,7 +88,7 @@ func Build(step int, c StepContext) string {
    - 金额/精度用 int64(×10000) 或 decimal，禁止浮点；
    - 定时任务用 updateTime；
    - 不主动生成 _test.go，测试统一下一步处理。
-禁止 commit/push/merge，禁止发布。SQL 与配置变更只整理到文档，不要在仓库中创建多个 SQL 文件；统一留给第 9 步输出到 config/<需求名>.sql。完成后把完整编码说明作为本次回复输出，列出各仓改动文件、接口变更、兼容性说明；不要写文件。`, dev)
+禁止 commit/push/merge，禁止发布。SQL 与配置变更只整理到文档，不要在仓库中创建多个 SQL 文件；统一由第 8 步（配置文档）输出到 config/<需求名>.sql。完成后把完整编码说明作为本次回复输出，列出各仓改动文件、接口变更、兼容性说明；不要写文件。`, dev, c.DocsDir, constant.DocConfigDirName)
 	case constant.StepConfig:
 		return header + fmt.Sprintf(`
 任务：整理本次新增或变更的数据库与 Apollo 配置，按需输出：

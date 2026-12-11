@@ -48,6 +48,7 @@ func (s *Server) routes() {
 	s.mux.HandleFunc("POST /api/requirements/{id}/steps/{no}/confirm", s.confirmStep)
 	s.mux.HandleFunc("POST /api/requirements/{id}/steps/{no}/skip", s.skipStep)
 	s.mux.HandleFunc("POST /api/requirements/{id}/steps/{no}/rollback", s.rollbackStep)
+	s.mux.HandleFunc("POST /api/requirements/{id}/steps/{no}/stop", s.stopStep)
 	s.mux.HandleFunc("GET /api/requirements/{id}/steps/{no}/logs", s.stepLogs)
 	s.mux.HandleFunc("GET /api/requirements/{id}/messages", s.listMessages)
 	s.mux.HandleFunc("POST /api/requirements/{id}/messages", s.sendMessage)
@@ -218,6 +219,17 @@ func (s *Server) rollbackStep(w http.ResponseWriter, r *http.Request) {
 	req := &reqhandler.RollbackReq{ID: pathID(r), StepNo: pathStep(r)}
 	rsp := &reqhandler.RollbackRsp{}
 	h := reqhandler.NewRollback(req, rsp, s.deps)
+	if err := basics.HandlerRequest(r.Context(), h); err != nil {
+		handler.WriteError(w, err)
+		return
+	}
+	handler.WriteOK(w, rsp)
+}
+
+func (s *Server) stopStep(w http.ResponseWriter, r *http.Request) {
+	req := &reqhandler.StopStepReq{ID: pathID(r), StepNo: pathStep(r)}
+	rsp := &reqhandler.StopStepRsp{}
+	h := reqhandler.NewStopStep(req, rsp, s.deps)
 	if err := basics.HandlerRequest(r.Context(), h); err != nil {
 		handler.WriteError(w, err)
 		return

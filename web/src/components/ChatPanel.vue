@@ -126,7 +126,7 @@ function onGateRun(step: number) {
       <textarea
         v-model="draft"
         placeholder="输入消息，Enter 发送，Shift+Enter 换行…"
-        :disabled="busy"
+        :disabled="busy && !chatActive"
         @keydown.enter.exact.prevent="send"
       ></textarea>
       <button v-if="chatActive" class="btn danger" :disabled="stopping" @click="emit('stop')">

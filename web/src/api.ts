@@ -80,6 +80,9 @@ export const api = {
   rollback(id: number, stepNo: number): Promise<void> {
     return request<void>(`/requirements/${id}/steps/${stepNo}/rollback`, { method: 'POST' })
   },
+  stopStep(id: number, stepNo: number): Promise<void> {
+    return request<void>(`/requirements/${id}/steps/${stepNo}/stop`, { method: 'POST' })
+  },
   confirm(
     id: number,
     stepNo: number,

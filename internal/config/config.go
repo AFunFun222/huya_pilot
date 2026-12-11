@@ -32,6 +32,7 @@ type Config struct {
 	RepoGroupURL         string            `yaml:"repo_group_url" json:"repo_group_url"`
 	DefaultTestBranch    string            `yaml:"default_test_branch" json:"default_test_branch"`
 	AutoResolveConflicts bool              `yaml:"auto_resolve_conflicts" json:"auto_resolve_conflicts"`
+	ConfirmEveryStep     bool              `yaml:"confirm_every_step" json:"confirm_every_step"`
 	ServiceSearchGroups  []string          `yaml:"service_search_groups" json:"service_search_groups"`
 	LocalSearchRoots     []string          `yaml:"local_search_roots" json:"local_search_roots"`
 	GitLabAPIURL         string            `yaml:"gitlab_api_url" json:"gitlab_api_url"`
@@ -56,6 +57,7 @@ func Default(dataDir string) *Config {
 		RepoGroupURL:         constant.DefaultRepoGroupURL,
 		DefaultTestBranch:    constant.DefaultTestBranch,
 		AutoResolveConflicts: true,
+		ConfirmEveryStep:     true,
 		LocalSearchRoots:     []string{"~/goCode", "~/GolandProjects", "~/workspace"},
 		GitLabAPIURL:         constant.DefaultGitLabAPIURL,
 		BranchTargets: map[string]string{
