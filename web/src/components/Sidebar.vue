@@ -6,12 +6,14 @@ defineProps<{
   history: Requirement[]
   archived: Requirement[]
   selectedId: number | null
+  stepTotal: number
 }>()
 
 const emit = defineEmits<{
   (e: 'select', id: number): void
   (e: 'create'): void
   (e: 'knowledge'): void
+  (e: 'settings'): void
 }>()
 
 const statusText: Record<string, string> = {
@@ -49,7 +51,7 @@ function statusLabel(status: string): string {
         <div class="req-name">{{ r.name }}</div>
         <div class="req-meta">
           <span class="dot" :class="'dot-' + r.status"></span>
-          {{ statusLabel(r.status) }} · 第 {{ r.current_step || 0 }}/12 步
+          {{ statusLabel(r.status) }} · 第 {{ r.current_step || 0 }}/{{ stepTotal }} 步
         </div>
         <div class="req-branch">{{ r.branch_name }}</div>
       </div>
@@ -95,6 +97,7 @@ function statusLabel(status: string): string {
 
     <div class="sidebar-footer">
       <button class="btn ghost full" @click="emit('knowledge')">经验库</button>
+      <button class="btn ghost full" @click="emit('settings')">设置</button>
       <button class="btn primary full" @click="emit('create')">＋ 新建需求</button>
     </div>
   </aside>

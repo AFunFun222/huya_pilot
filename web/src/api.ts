@@ -1,6 +1,7 @@
 import type {
   Artifact,
   Candidate,
+  CreateConventionPayload,
   CreatePayload,
   DeleteResult,
   Detail,
@@ -8,8 +9,11 @@ import type {
   DocumentContent,
   ExecutionRecord,
   KnowledgeData,
+  KnowledgeSkill,
+  KnowledgeSkillDraft,
   Message,
   OptimizeResult,
+  PromptData,
   Requirement,
   ServiceOption,
   ServiceSelection,
@@ -137,8 +141,31 @@ export const api = {
   knowledge(): Promise<KnowledgeData> {
     return request<KnowledgeData>('/knowledge')
   },
+  prompts(): Promise<PromptData> {
+    return request<PromptData>('/prompts')
+  },
+  updatePrompt(stepNo: number, template: string): Promise<void> {
+    return request<void>(`/prompts/${stepNo}`, {
+      method: 'PUT',
+      body: JSON.stringify({ template }),
+    })
+  },
+  resetPrompt(stepNo: number): Promise<void> {
+    return request<void>(`/prompts/${stepNo}`, { method: 'DELETE' })
+  },
   distillKnowledge(id: number): Promise<KnowledgeData> {
     return request<KnowledgeData>(`/requirements/${id}/knowledge/distill`, { method: 'POST' })
+  },
+  createConvention(payload: CreateConventionPayload): Promise<KnowledgeSkill> {
+    return request<{ skill: KnowledgeSkill }>('/knowledge/conventions', {
+      method: 'POST',
+      body: JSON.stringify(payload),
+    }).then((d) => d.skill)
+  },
+  distillConvention(id: number): Promise<KnowledgeSkill> {
+    return request<{ skill: KnowledgeSkill }>(`/requirements/${id}/knowledge/conventions/distill`, {
+      method: 'POST',
+    }).then((d) => d.skill)
   },
   optimizeKnowledge(skillIds: number[], instruction: string): Promise<OptimizeResult> {
     return request<OptimizeResult>('/knowledge/optimize', {
@@ -149,10 +176,7 @@ export const api = {
   deleteSkill(id: number): Promise<void> {
     return request<void>(`/knowledge/skills/${id}`, { method: 'DELETE' })
   },
-  updateSkill(
-    id: number,
-    payload: { name: string; description: string; when_to_use: string; content: string; tags: string[] },
-  ): Promise<void> {
+  updateSkill(id: number, payload: KnowledgeSkillDraft): Promise<void> {
     return request<void>(`/knowledge/skills/${id}`, {
       method: 'PUT',
       body: JSON.stringify(payload),

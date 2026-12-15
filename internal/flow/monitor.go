@@ -2,36 +2,114 @@ package flow
 
 import (
 	"context"
+	"encoding/json"
 	"fmt"
+	"io/fs"
 	"os"
 	"path/filepath"
 	"strings"
+	"time"
 
+	"take_it_easy/internal/claude"
 	"take_it_easy/internal/constant"
 	"take_it_easy/internal/errs"
+	"take_it_easy/internal/id"
 	"take_it_easy/internal/model"
+	"take_it_easy/internal/prompt"
 )
 
-func (e *Engine) runMonitorGate(ctx context.Context, req *model.Requirement, st *model.RequirementStep) (bool, error) {
-	return true, nil
+const monitorDocLimit = 40
+
+type monitorInterface struct {
+	Service string `json:"service"`
+	Name    string `json:"name"`
+	Change  string `json:"change"`
+	File    string `json:"file"`
 }
 
+type monitorDocPayload struct {
+	Prompt     string             `json:"prompt"`
+	Interfaces []monitorInterface `json:"interfaces"`
+	Docs       []string           `json:"docs"`
+	Summary    string             `json:"summary"`
+}
+
+// RegenerateMonitor rebuilds the monitoring docs for an existing requirement.
+func (e *Engine) RegenerateMonitor(ctx context.Context, reqID int64) error {
+	mu := e.lockFor(reqID)
+	if !mu.TryLock() {
+		return errs.New(errs.CodeConflict, "当前有任务执行中，请稍后再试")
+	}
+	defer mu.Unlock()
+	select {
+	case e.sem <- struct{}{}:
+		defer func() { <-e.sem }()
+	case <-ctx.Done():
+		return errs.New(errs.CodeFailed, "任务已取消")
+	}
+	req, err := e.store.GetRequirement(ctx, reqID)
+	if err != nil {
+		return err
+	}
+	plan := normalizePlan("", req.MonitorPlan)
+	if err := e.generateMonitorDoc(ctx, req, plan); err != nil {
+		return err
+	}
+	e.scanWorkspace(ctx, req)
+	e.addMessage(ctx, reqID, constant.RoleAssistant, constant.MsgKindText,
+		"监控方案已按本分支实际接口重新生成。", constant.StepDeliver)
+	return nil
+}
+
+// generateMonitorDoc asks the agent to build the monitoring prompt from the real branch diff.
 func (e *Engine) generateMonitorDoc(ctx context.Context, req *model.Requirement, plan string) error {
 	repos, err := e.store.ListRepos(ctx, req.ID)
 	if err != nil {
 		return err
 	}
 	services := make([]string, 0, len(repos))
+	promptRepos := make([]prompt.MonitorRepo, 0, len(repos))
 	for _, r := range repos {
+		dir := r.LocalPath
+		if dir == "" {
+			dir = filepath.Join(req.WorkspacePath, r.ServiceName)
+		}
 		services = append(services, r.ServiceName)
+		promptRepos = append(promptRepos, prompt.MonitorRepo{Service: r.ServiceName, Dir: dir, BaseCommit: r.BaseCommit})
 	}
-	p := monitorPrompt(req.Name, plan, services)
+	docs := e.monitorDocs(ctx, req, repos)
+	p := prompt.MonitorDocPrompt(prompt.MonitorDocContext{
+		RequirementName: req.Name,
+		Description:     req.Description,
+		DocsDir:         e.docsDir(ctx, req),
+		MonitorPlan:     plan,
+		Services:        services,
+		Docs:            docs,
+		Repos:           promptRepos,
+	})
+	res, err := e.runner.Run(ctx, claude.Options{
+		Workspace: req.WorkspacePath,
+		Prompt:    p,
+		SessionID: id.UUID(),
+		Resume:    false,
+		Settings:  filepath.Join(req.WorkspacePath, constant.ClaudeDirName, constant.SettingsFileName),
+		Timeout:   time.Duration(e.cfg.StepTimeoutMinutes) * time.Minute,
+	}, nil)
+	if err != nil {
+		return err
+	}
+	if res == nil || strings.TrimSpace(res.Text) == "" {
+		return errs.New(errs.CodeFailed, "模型未返回监控方案")
+	}
+	payload, err := parseMonitorDocPayload(res.Text)
+	if err != nil {
+		return err
+	}
 	dir := e.docsDir(ctx, req)
 	if err := os.MkdirAll(dir, constant.DirPerm); err != nil {
 		return errs.Newf(errs.CodeInternal, "创建文档目录失败: %v", err)
 	}
-	md := fmt.Sprintf("# 监控方案\n\n- 方案：%s\n- 需求：%s\n- 服务：%s\n\n## 投喂给线上 Agent 的 Prompt\n\n```text\n%s\n```\n\n## HTML 报告模板\n\n见同目录 监控报告模板.html\n",
-		planName(plan), req.Name, strings.Join(services, ", "), p)
+	md := monitorMarkdown(req.Name, plan, services, payload, docs)
 	if err := os.WriteFile(filepath.Join(dir, "监控方案.md"), []byte(md), 0o644); err != nil {
 		return errs.Newf(errs.CodeInternal, "写入监控方案失败: %v", err)
 	}
@@ -45,23 +123,91 @@ func (e *Engine) generateMonitorDoc(ctx context.Context, req *model.Requirement,
 	return nil
 }
 
+// monitorDocs lists requirement markdown docs as paths relative to the main service repo.
+func (e *Engine) monitorDocs(ctx context.Context, req *model.Requirement, repos []*model.RequirementRepo) []string {
+	dir := e.docsDir(ctx, req)
+	base := ""
+	if len(repos) > 0 {
+		base = repos[0].LocalPath
+		if base == "" {
+			base = filepath.Join(req.WorkspacePath, repos[0].ServiceName)
+		}
+	}
+	out := make([]string, 0, 16)
+	_ = filepath.WalkDir(dir, func(path string, d fs.DirEntry, err error) error {
+		if err != nil || d.IsDir() {
+			return nil
+		}
+		if !strings.HasSuffix(strings.ToLower(path), ".md") {
+			return nil
+		}
+		rel := path
+		if base != "" {
+			if r, relErr := filepath.Rel(base, path); relErr == nil {
+				rel = r
+			}
+		}
+		out = append(out, filepath.ToSlash(rel))
+		if len(out) >= monitorDocLimit {
+			return fs.SkipAll
+		}
+		return nil
+	})
+	return out
+}
+
+func parseMonitorDocPayload(text string) (*monitorDocPayload, error) {
+	candidates := jsonCandidates(text)
+	for i := len(candidates) - 1; i >= 0; i-- {
+		var payload monitorDocPayload
+		if err := json.Unmarshal([]byte(candidates[i]), &payload); err != nil {
+			continue
+		}
+		if strings.TrimSpace(payload.Prompt) != "" {
+			return &payload, nil
+		}
+	}
+	return nil, errs.Newf(errs.CodeFailed, "未能从模型输出中解析出监控 Prompt：%s", id.Short(strings.TrimSpace(text), 300))
+}
+
+func monitorMarkdown(reqName, plan string, services []string, payload *monitorDocPayload, docs []string) string {
+	var b strings.Builder
+	b.WriteString("# 监控方案\n\n")
+	fmt.Fprintf(&b, "- 方案：%s\n- 需求：%s\n- 服务：%s\n\n", planName(plan), reqName, strings.Join(services, "、"))
+	if payload.Summary != "" {
+		b.WriteString("> " + payload.Summary + "\n\n")
+	}
+	b.WriteString("## 本分支接口变更\n\n")
+	if len(payload.Interfaces) == 0 {
+		b.WriteString("- 未识别到接口变更，请结合参考文档人工确认。\n")
+	} else {
+		for _, item := range payload.Interfaces {
+			fmt.Fprintf(&b, "- %s · %s · %s · %s\n", item.Service, item.Name, item.Change, item.File)
+		}
+	}
+	b.WriteString("\n## 参考文档\n\n")
+	refs := payload.Docs
+	if len(refs) == 0 {
+		refs = docs
+	}
+	if len(refs) == 0 {
+		b.WriteString("- 未找到需求文档\n")
+	} else {
+		for _, d := range refs {
+			b.WriteString("- " + d + "\n")
+		}
+	}
+	b.WriteString("\n## 投喂给线上 Agent 的 Prompt\n\n```text\n")
+	b.WriteString(payload.Prompt)
+	b.WriteString("\n```\n\n## HTML 报告模板\n\n见同目录 监控报告模板.html\n")
+	return b.String()
+}
+
 func planName(plan string) string {
 	if plan == constant.MonitorPlanA {
 		return "a（2 小时高频）"
 	}
 	return "b（24 小时递减）"
-}
-
-func monitorPrompt(name, plan string, services []string) string {
-	cadence := "发布后前 1 小时每 15 分钟输出一份报告，之后每小时输出一份，满 24 小时停止并汇总一份总报告"
-	if plan == constant.MonitorPlanA {
-		cadence = "发布后前 30 分钟每 10 分钟输出一份报告，后 90 分钟每 20 分钟输出一份，满 2 小时停止并汇总一份总报告"
-	}
-	svc := strings.Join(services, "、")
-	if svc == "" {
-		svc = "本次发布涉及的服务"
-	}
-	return fmt.Sprintf("你负责监控需求「%s」发布后的线上表现。监控对象：%s，重点接口以 PRD 为准。请持续观察接口 QPS、成功率、失败率、P99 耗时、错误码分布、异常日志与下游依赖状态，并对照 PRD 验收点逐条判断返回结果是否符合预期。节奏：%s。每份报告包含时间窗、核心指标与基线对比、异常明细（trace_id 与日志片段）、PRD 对照结论、风险与建议。若成功率跌破基线或出现 P0 级异常，立即单独告警，不必等待下一个周期。报告统一以 HTML 输出。", name, svc, cadence)
 }
 
 func monitorHTMLTemplate(name, plan string, services []string) string {
@@ -102,9 +248,9 @@ code{background:#f7f7f8;padding:1px 4px;border-radius:4px}
 <h2>异常明细</h2>
 <table><thead><tr><th>时间</th><th>接口</th><th>错误码</th><th>trace_id</th><th>摘要</th></tr></thead>
 <tbody>{{ANOMALIES}}</tbody></table>
-<h2>PRD 验收点对照</h2>
+<h2>需求文档验收点对照</h2>
 <table><thead><tr><th>验收点</th><th>预期</th><th>实际</th><th>结论</th></tr></thead>
-<tbody>{{PRD_CHECK}}</tbody></table>
+<tbody>{{DOC_CHECK}}</tbody></table>
 <h2>结论与建议</h2>
 <p>{{CONCLUSION}}</p>
 </body>

@@ -46,7 +46,7 @@ function act(decision: string) {
     <template v-if="waiting && !disabled && interactive !== false">
       <textarea
         v-model="comment"
-        placeholder="可选：修改意见；第 5 步填 tdd / sdd，第 12 步填 a / b"
+        placeholder="可选：修改意见；第 5 步填 tdd / sdd，第 8 步填 a / b"
       ></textarea>
       <div class="gate-actions">
         <button class="btn primary" @click="act('approve')">确认并继续</button>

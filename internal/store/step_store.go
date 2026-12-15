@@ -45,7 +45,9 @@ func (s *Store) EnsureSteps(ctx context.Context, reqID int64) error {
 }
 
 func (s *Store) ListSteps(ctx context.Context, reqID int64) ([]*model.RequirementStep, error) {
-	rows, err := s.db.QueryContext(ctx, `SELECT `+stepColumns+` FROM requirement_steps WHERE requirement_id=? ORDER BY step_no ASC`, reqID)
+	rows, err := s.db.QueryContext(ctx,
+		`SELECT `+stepColumns+` FROM requirement_steps WHERE requirement_id=? AND step_no<=? ORDER BY step_no ASC`,
+		reqID, constant.StepTotal)
 	if err != nil {
 		return nil, errs.Newf(errs.CodeInternal, "查询步骤失败: %v", err)
 	}
@@ -131,8 +133,8 @@ func (s *Store) ResetStepsFrom(ctx context.Context, reqID int64, fromStep int) e
 	}
 	defer func() { _ = tx.Rollback() }()
 	res, err := tx.ExecContext(ctx,
-		`UPDATE requirement_steps SET status=?,attempt=0,input_json='{}',output_json='{}',error_msg='',started_at=0,finished_at=0,updated_at=? WHERE requirement_id=? AND step_no>=?`,
-		constant.StepStatusPending, nowUnix(), reqID, fromStep)
+		`UPDATE requirement_steps SET status=?,attempt=0,input_json='{}',output_json='{}',error_msg='',started_at=0,finished_at=0,updated_at=? WHERE requirement_id=? AND step_no>=? AND step_no<=?`,
+		constant.StepStatusPending, nowUnix(), reqID, fromStep, constant.StepTotal)
 	if err != nil {
 		return errs.Newf(errs.CodeInternal, "回退步骤失败: %v", err)
 	}
@@ -141,8 +143,8 @@ func (s *Store) ResetStepsFrom(ctx context.Context, reqID int64, fromStep int) e
 		return err
 	}
 	if _, err := tx.ExecContext(ctx,
-		`DELETE FROM step_events WHERE requirement_id=? AND step_id IN (SELECT id FROM requirement_steps WHERE requirement_id=? AND step_no>=?)`,
-		reqID, reqID, fromStep); err != nil {
+		`DELETE FROM step_events WHERE requirement_id=? AND step_id IN (SELECT id FROM requirement_steps WHERE requirement_id=? AND step_no>=? AND step_no<=?)`,
+		reqID, reqID, fromStep, constant.StepTotal); err != nil {
 		return errs.Newf(errs.CodeInternal, "清理回退步骤日志失败: %v", err)
 	}
 	if err := tx.Commit(); err != nil {

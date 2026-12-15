@@ -25,7 +25,7 @@ func StepKey(no int) string {
 // IsGateStep reports whether the step must stop for human confirmation.
 func IsGateStep(no int) bool {
 	switch no {
-	case StepBranch, StepParse, StepAnalyze, StepGrill, StepRadius, StepSplit, StepCode, StepTest, StepDeliver, StepMonitor:
+	case StepBranch, StepParse, StepAnalyze, StepGrill, StepRadius, StepSplit, StepConfig, StepCode, StepTest, StepDeliver:
 		return true
 	default:
 		return false
@@ -51,7 +51,7 @@ func StepTitle(no int) string {
 	case StepCode:
 		return "协议检索与编码"
 	case StepConfig:
-		return "SQL 与配置文档"
+		return "配置-监控"
 	case StepTest:
 		return "单元测试与报告"
 	case StepDeliver:

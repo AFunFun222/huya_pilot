@@ -214,6 +214,14 @@ func (s *Store) SetSetting(ctx context.Context, key, value string) error {
 	return nil
 }
 
+// DeleteSetting removes one setting; deleting a missing key is a no-op.
+func (s *Store) DeleteSetting(ctx context.Context, key string) error {
+	if _, err := s.db.ExecContext(ctx, `DELETE FROM settings WHERE key=?`, key); err != nil {
+		return errs.Newf(errs.CodeInternal, "删除配置失败: %v", err)
+	}
+	return nil
+}
+
 func (s *Store) ListSettings(ctx context.Context) ([]*model.Setting, error) {
 	rows, err := s.db.QueryContext(ctx, `SELECT key,value,updated_at FROM settings ORDER BY key ASC`)
 	if err != nil {

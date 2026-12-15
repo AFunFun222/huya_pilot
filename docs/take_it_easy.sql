@@ -129,10 +129,14 @@ CREATE TABLE IF NOT EXISTS knowledge_skills (
   when_to_use            TEXT DEFAULT '',
   content                TEXT DEFAULT '',
   tags                   TEXT DEFAULT '[]',
+  kind                   TEXT DEFAULT 'task',
   source_requirement_id  INTEGER DEFAULT 0,
   created_at             INTEGER DEFAULT 0,
   updated_at             INTEGER DEFAULT 0
 );
+
+-- 存量库升级（新库已包含该列，执行前先判断）：
+-- ALTER TABLE knowledge_skills ADD COLUMN kind TEXT DEFAULT 'task';
 
 CREATE TABLE IF NOT EXISTS knowledge_records (
   id                     INTEGER PRIMARY KEY AUTOINCREMENT,
@@ -143,6 +147,7 @@ CREATE TABLE IF NOT EXISTS knowledge_records (
 );
 
 CREATE UNIQUE INDEX IF NOT EXISTS idx_skill_name ON knowledge_skills(name);
+CREATE INDEX IF NOT EXISTS idx_skill_kind ON knowledge_skills(kind);
 CREATE UNIQUE INDEX IF NOT EXISTS idx_record_content ON knowledge_records(content);
 CREATE INDEX IF NOT EXISTS idx_record_created ON knowledge_records(created_at);
 

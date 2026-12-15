@@ -58,6 +58,10 @@ const (
 	MsgKindArtifact  = "artifact"
 	MsgKindQuestions = "questions"
 
+	// KnowledgeKindTask is a session summary skill; KnowledgeKindConvention is a user behavior rule.
+	KnowledgeKindTask       = "task"
+	KnowledgeKindConvention = "convention"
+
 	EventLog           = "log"
 	EventTool          = "tool"
 	EventAssistant     = "assistant"
@@ -88,7 +92,7 @@ const (
 	MonitorPlanA = "a"
 	MonitorPlanB = "b"
 
-	StepTotal   = 12
+	StepTotal   = 11
 	StepBranch  = 1
 	StepReqDoc  = 2
 	StepParse   = 3
@@ -100,6 +104,7 @@ const (
 	StepCode    = 9
 	StepTest    = 10
 	StepDeliver = 11
+	// StepMonitor is kept for legacy step rows and labels; the flow has no step 12.
 	StepMonitor = 12
 
 	BranchFeaturePrefix = "feature"

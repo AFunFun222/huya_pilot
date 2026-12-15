@@ -52,6 +52,12 @@ func (e *Engine) runDeliverPlan(ctx context.Context, req *model.Requirement, st 
 	b.WriteString("## 发布\n\n")
 	b.WriteString("- 测试环境：使用 `/cd-dev` 生成参数并人工确认后执行\n")
 	b.WriteString("- 生产环境：**红线禁止**，本工具只生成草案\n")
+	plan := normalizePlan("", req.MonitorPlan)
+	if err := e.generateMonitorDoc(ctx, req, plan); err != nil {
+		return false, errs.Newf(errs.CodeFailed, "生成监控方案失败: %v", err)
+	}
+	b.WriteString("\n## 监控\n\n")
+	b.WriteString(fmt.Sprintf("- 监控方案：%s，已按本分支实际接口生成 监控方案.md 与 监控报告模板.html\n", planName(plan)))
 	if err := e.upsertRecordSection(req, "step11draft", "11. 发布草案", b.String()); err != nil {
 		return false, errs.Newf(errs.CodeInternal, "写入执行记录失败: %v", err)
 	}

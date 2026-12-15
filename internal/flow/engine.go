@@ -3,6 +3,7 @@ package flow
 import (
 	"context"
 	"encoding/json"
+	"fmt"
 	"os"
 	"path/filepath"
 	"strings"
@@ -244,14 +245,10 @@ func (e *Engine) Confirm(ctx context.Context, reqID int64, stepNo int, decision,
 				return err
 			}
 		}
-		if stepNo == constant.StepMonitor {
+		if stepNo == constant.StepConfig {
 			plan := normalizePlan(comment, req.MonitorPlan)
 			req.MonitorPlan = plan
 			req.MonitorPlanConfirmed = 1
-			if err := e.generateMonitorDoc(ctx, req, plan); err != nil {
-				mu.Unlock()
-				return err
-			}
 		}
 		if stepNo == constant.StepGrill {
 			if mode := normalizeDevMode(comment); mode != "" {
@@ -558,8 +555,6 @@ func (e *Engine) executeStepLocked(ctx context.Context, req *model.Requirement, 
 		gate, err = e.runBranch(ctx, req, st)
 	case constant.StepDeliver:
 		gate, err = e.runDeliverPlan(ctx, req, st)
-	case constant.StepMonitor:
-		gate, err = e.runMonitorGate(ctx, req, st)
 	default:
 		gate, err = e.runClaudeStep(ctx, req, st, clean)
 	}
@@ -621,6 +616,10 @@ func (e *Engine) runClaudeStep(ctx context.Context, req *model.Requirement, st *
 	if err := os.MkdirAll(docsDir, constant.DirPerm); err != nil {
 		return false, errs.Newf(errs.CodeInternal, "创建文档目录失败: %v", err)
 	}
+	override, err := e.promptOverride(ctx, st.StepNo)
+	if err != nil {
+		return false, err
+	}
 	p := prompt.Build(st.StepNo, prompt.StepContext{
 		RequirementName: req.Name,
 		Description:     req.Description,
@@ -630,7 +629,7 @@ func (e *Engine) runClaudeStep(ctx context.Context, req *model.Requirement, st *
 		BranchName:      req.BranchName,
 		DevMode:         req.DevMode,
 		MonitorPlan:     req.MonitorPlan,
-	})
+	}, override)
 	p += e.knowledgeContext(ctx, req, strings.Join(svcNames, " "))
 	res, err := e.runner.Run(ctx, claude.Options{
 		Workspace: req.WorkspacePath,
@@ -849,15 +848,13 @@ func gateMessage(step int) string {
 	case constant.StepSplit:
 		return "拆分文档已生成，请检查「拆分」目录下的子文档，确认后进入配置。"
 	case constant.StepConfig:
-		return "SQL 与 Apollo 配置文档已生成，请确认后进入编码。"
+		return "SQL 与 Apollo 配置文档已生成，请确认；可在确认框填写监控方案 a（2 小时高频）或 b（24 小时递减，默认）。具体监控 Prompt 将在第 11 步按本分支实际接口生成。"
 	case constant.StepCode:
 		return "代码开发已完成，请检查各仓 diff 与编码说明，确认后进入测试。"
 	case constant.StepTest:
 		return "测试报告已生成，请检查失败项；可要求修复后重跑。"
 	case constant.StepDeliver:
-		return "提交与发布草案已生成。确认后将执行 commit、push 与测试分支合并；生产发布永不执行。"
-	case constant.StepMonitor:
-		return "请选择监控方案：在确认框填写 a（2 小时高频）或 b（24 小时递减，默认），再点击确认。"
+		return "发布草案与监控方案已生成。确认后将执行 commit、push 与测试分支合并；生产发布永不执行。"
 	default:
 		return "请确认是否继续下一步。"
 	}
@@ -943,7 +940,7 @@ func (e *Engine) complete(ctx context.Context, req *model.Requirement) {
 	if err := e.store.UpdateRequirement(ctx, req); err != nil {
 		return
 	}
-	e.addMessage(ctx, req.ID, constant.RoleAssistant, constant.MsgKindResult, "全部 12 步已完成。", constant.StepTotal)
+	e.addMessage(ctx, req.ID, constant.RoleAssistant, constant.MsgKindResult, fmt.Sprintf("全部 %d 步已完成。", constant.StepTotal), constant.StepTotal)
 	e.publishRequirement(ctx, req.ID)
 }
 

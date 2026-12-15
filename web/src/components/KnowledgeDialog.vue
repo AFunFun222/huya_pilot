@@ -1,7 +1,8 @@
 <script setup lang="ts">
-import { onMounted, reactive, ref } from 'vue'
+import { computed, onMounted, reactive, ref } from 'vue'
 import { api } from '../api'
-import type { KnowledgeData } from '../types'
+import KnowledgeSkillCard from './KnowledgeSkillCard.vue'
+import type { KnowledgeData, KnowledgeSkillDraft } from '../types'
 
 const props = defineProps<{
   requirementId: number
@@ -19,14 +20,22 @@ const error = ref('')
 const notice = ref('')
 const editingSkill = ref<number | null>(null)
 const editingRecord = ref<number | null>(null)
-const skillForm = reactive({ name: '', description: '', when_to_use: '', content: '', tags: '' })
 const recordForm = reactive({ content: '', tags: '' })
 const mode = ref<'list' | 'optimize'>('list')
+const tab = ref<'task' | 'convention'>('task')
+const maximized = ref(false)
 const optimizeIds = ref<number[]>([])
 const optimizeInstruction = ref('')
 const optimizing = ref(false)
 const optimizeError = ref('')
 const optimizeNotice = ref('')
+const conventionDistilling = ref(false)
+const creating = ref(false)
+const creatingBusy = ref(false)
+const createForm = reactive({ name: '', description: '', when_to_use: '', content: '', tags: '' })
+
+const taskSkills = computed(() => data.value.skills.filter((s) => s.kind !== 'convention'))
+const conventions = computed(() => data.value.skills.filter((s) => s.kind === 'convention'))
 
 onMounted(load)
 
@@ -58,10 +67,68 @@ async function distill() {
   }
 }
 
+async function distillConvention() {
+  if (!props.requirementId) return
+  conventionDistilling.value = true
+  error.value = ''
+  notice.value = ''
+  try {
+    const skill = await api.distillConvention(props.requirementId)
+    notice.value = `已沉淀约定：${skill.name}`
+    await load()
+  } catch (e) {
+    error.value = e instanceof Error ? e.message : '沉淀约定失败'
+  } finally {
+    conventionDistilling.value = false
+  }
+}
+
+async function saveConvention() {
+  creatingBusy.value = true
+  error.value = ''
+  notice.value = ''
+  try {
+    const skill = await api.createConvention({
+      name: createForm.name.trim(),
+      description: createForm.description.trim(),
+      when_to_use: createForm.when_to_use.trim(),
+      content: createForm.content.trim(),
+      tags: splitTags(createForm.tags),
+    })
+    creating.value = false
+    createForm.name = ''
+    createForm.description = ''
+    createForm.when_to_use = ''
+    createForm.content = ''
+    createForm.tags = ''
+    notice.value = `已新增约定：${skill.name}`
+    await load()
+  } catch (e) {
+    error.value = e instanceof Error ? e.message : '新增约定失败'
+  } finally {
+    creatingBusy.value = false
+  }
+}
+
+function startCreate() {
+  creating.value = true
+  error.value = ''
+  notice.value = ''
+}
+
+function selectTab(next: 'task' | 'convention') {
+  tab.value = next
+  editingSkill.value = null
+  error.value = ''
+}
+
 async function removeSkill(id: number) {
-  if (!window.confirm('确定删除这个技能？')) return
+  const skill = data.value.skills.find((s) => s.id === id)
+  const label = skill?.kind === 'convention' ? '这条约定' : '这个技能'
+  if (!window.confirm(`确定删除${label}？`)) return
   try {
     await api.deleteSkill(id)
+    if (editingSkill.value === id) editingSkill.value = null
     await load()
   } catch (e) {
     error.value = e instanceof Error ? e.message : '删除技能失败'
@@ -95,27 +162,14 @@ function splitTags(raw: string): string[] {
 }
 
 function startEditSkill(id: number) {
-  const sk = data.value.skills.find((s) => s.id === id)
-  if (!sk) return
   editingSkill.value = id
-  skillForm.name = sk.name
-  skillForm.description = sk.description
-  skillForm.when_to_use = sk.when_to_use
-  skillForm.content = sk.content
-  skillForm.tags = tagsOf(sk.tags).join('，')
 }
 
-async function saveSkill(id: number) {
+async function saveSkill(id: number, payload: KnowledgeSkillDraft) {
   saving.value = true
   error.value = ''
   try {
-    await api.updateSkill(id, {
-      name: skillForm.name.trim(),
-      description: skillForm.description.trim(),
-      when_to_use: skillForm.when_to_use.trim(),
-      content: skillForm.content.trim(),
-      tags: splitTags(skillForm.tags),
-    })
+    await api.updateSkill(id, payload)
     editingSkill.value = null
     notice.value = '技能已保存'
     await load()
@@ -173,19 +227,20 @@ async function runOptimize() {
 
 <template>
   <div class="modal-mask" @click.self="emit('close')">
-    <div class="modal knowledge-modal">
-      <div class="doc-head">
-        <h2>经验库</h2>
-        <button class="btn ghost" @click="emit('close')">关闭</button>
+    <div class="modal knowledge-modal" :class="{ maximized }">
+      <div class="doc-head" @dblclick.self="maximized = !maximized">
+        <h2 @dblclick="maximized = !maximized">经验库</h2>
+        <div class="doc-head-actions">
+          <button class="btn ghost" :title="maximized ? '还原窗口' : '最大化窗口'" @click="maximized = !maximized">
+            {{ maximized ? '还原' : '最大化' }}
+          </button>
+          <button class="btn ghost" @click="emit('close')">关闭</button>
+        </div>
       </div>
 
       <div class="knowledge-toolbar">
         <div class="knowledge-sub">
-          {{
-            mode === 'optimize'
-              ? '勾选需要优化的 Skills，并告诉 Agent 怎么改。'
-              : '把本次会话总结为 1 个可复用 Skill 和若干 RAG 记录；后续步骤与对话会按关键词自动检索并注入。'
-          }}
+          任务级经验来自本次会话沉淀，按关键词注入；约定是你对 Agent 的行为要求，所有步骤与对话都会注入且优先级更高。用上方 Tab 切换。
         </div>
         <div class="knowledge-actions">
           <button
@@ -194,9 +249,6 @@ async function runOptimize() {
             @click="mode = mode === 'optimize' ? 'list' : 'optimize'"
           >
             {{ mode === 'optimize' ? '返回经验库' : '让 Agent 优化' }}
-          </button>
-          <button v-if="mode === 'list'" class="btn primary" :disabled="distilling || !requirementId" @click="distill">
-            {{ distilling ? '正在提炼…' : '沉淀本次会话' }}
           </button>
         </div>
       </div>
@@ -209,6 +261,7 @@ async function runOptimize() {
           <label v-for="sk in data.skills" :key="sk.id" class="optimize-item">
             <input v-model="optimizeIds" type="checkbox" :value="sk.id" />
             <span class="know-name">{{ sk.name }}</span>
+            <span v-if="sk.kind === 'convention'" class="know-tag">约定</span>
             <span v-if="tagsOf(sk.tags).length" class="know-tag">
               {{ tagsOf(sk.tags).slice(0, 3).join(' / ') }}
             </span>
@@ -234,94 +287,145 @@ async function runOptimize() {
         </div>
       </div>
 
-      <div v-else class="knowledge-body">
-        <div class="knowledge-group">
-          <div class="group-title">Skills · {{ data.skills.length }}</div>
-          <div v-for="sk in data.skills" :key="sk.id" class="know-item">
-            <template v-if="editingSkill === sk.id">
-              <div class="field">
-                <label>名称</label>
-                <input v-model="skillForm.name" />
-              </div>
-              <div class="field">
-                <label>描述</label>
-                <input v-model="skillForm.description" />
-              </div>
-              <div class="field">
-                <label>适用场景</label>
-                <input v-model="skillForm.when_to_use" />
-              </div>
-              <div class="field">
-                <label>标签（逗号分隔）</label>
-                <input v-model="skillForm.tags" />
-              </div>
-              <div class="field">
-                <label>内容（Markdown）</label>
-                <textarea v-model="skillForm.content" rows="10"></textarea>
-              </div>
-              <div class="know-edit-actions">
-                <button class="btn ghost" :disabled="saving" @click="editingSkill = null">取消</button>
-                <button class="btn primary" :disabled="saving" @click="saveSkill(sk.id)">
-                  {{ saving ? '保存中…' : '保存' }}
-                </button>
-              </div>
-            </template>
-            <template v-else>
-              <div class="know-head">
-                <span class="know-name">{{ sk.name }}</span>
-                <span class="know-head-actions">
-                  <button class="btn ghost tiny" @click="startEditSkill(sk.id)">编辑</button>
-                  <button class="btn ghost tiny" @click="removeSkill(sk.id)">删除</button>
-                </span>
-              </div>
-              <div v-if="sk.when_to_use" class="know-when">适用：{{ sk.when_to_use }}</div>
-              <div v-if="tagsOf(sk.tags).length" class="know-tags">
-                <span v-for="t in tagsOf(sk.tags)" :key="t" class="know-tag">{{ t }}</span>
-              </div>
-              <details class="know-details">
-                <summary>查看内容</summary>
-                <pre class="know-content">{{ sk.content }}</pre>
-              </details>
-            </template>
-          </div>
-          <div v-if="!data.skills.length" class="group-empty">暂无 Skills</div>
+      <template v-else>
+        <div class="knowledge-tabs">
+          <button class="knowledge-tab" :class="{ active: tab === 'task' }" @click="selectTab('task')">
+            任务级 Skills <span class="knowledge-tab-count">{{ taskSkills.length }}</span>
+          </button>
+          <button
+            class="knowledge-tab"
+            :class="{ active: tab === 'convention' }"
+            @click="selectTab('convention')"
+          >
+            约定 <span class="knowledge-tab-count">{{ conventions.length }}</span>
+          </button>
         </div>
 
-        <div class="knowledge-group">
-          <div class="group-title">RAG 记录 · {{ data.records.length }}</div>
-          <div v-for="r in data.records" :key="r.id" class="know-item">
-            <template v-if="editingRecord === r.id">
-              <div class="field">
-                <label>内容</label>
-                <textarea v-model="recordForm.content" rows="3"></textarea>
-              </div>
-              <div class="field">
-                <label>标签（逗号分隔）</label>
-                <input v-model="recordForm.tags" />
-              </div>
-              <div class="know-edit-actions">
-                <button class="btn ghost" :disabled="saving" @click="editingRecord = null">取消</button>
-                <button class="btn primary" :disabled="saving" @click="saveRecord(r.id)">
-                  {{ saving ? '保存中…' : '保存' }}
-                </button>
-              </div>
-            </template>
-            <template v-else>
-              <div class="know-head">
-                <span class="know-content-inline">{{ r.content }}</span>
-                <span class="know-head-actions">
-                  <button class="btn ghost tiny" @click="startEditRecord(r.id)">编辑</button>
-                  <button class="btn ghost tiny" @click="removeRecord(r.id)">删除</button>
-                </span>
-              </div>
-              <div v-if="tagsOf(r.tags).length" class="know-tags">
-                <span v-for="t in tagsOf(r.tags)" :key="t" class="know-tag">{{ t }}</span>
-              </div>
-            </template>
+        <div v-if="tab === 'task'" class="knowledge-body">
+          <div class="knowledge-panel-head">
+            <div class="knowledge-panel-title">任务级 Skills</div>
+            <button class="btn primary tiny" :disabled="distilling || !requirementId" @click="distill">
+              {{ distilling ? '正在提炼…' : '沉淀本次会话' }}
+            </button>
           </div>
-          <div v-if="!data.records.length" class="group-empty">暂无 RAG 记录</div>
+          <div class="knowledge-panel-sub">把当前需求会话总结为 1 个技能与若干 RAG 记录，后续按服务名/模块/关键词自动检索。</div>
+
+          <KnowledgeSkillCard
+            v-for="sk in taskSkills"
+            :key="sk.id"
+            :skill="sk"
+            :editing="editingSkill === sk.id"
+            :saving="saving"
+            @edit="startEditSkill(sk.id)"
+            @cancel="editingSkill = null"
+            @remove="removeSkill(sk.id)"
+            @save="saveSkill(sk.id, $event)"
+          />
+          <div v-if="!taskSkills.length" class="group-empty">暂无任务级 Skills</div>
+
+          <div class="knowledge-group">
+            <div class="group-title">RAG 记录 · {{ data.records.length }}</div>
+            <div v-for="r in data.records" :key="r.id" class="know-item">
+              <template v-if="editingRecord === r.id">
+                <div class="field">
+                  <label>内容</label>
+                  <textarea v-model="recordForm.content" rows="3"></textarea>
+                </div>
+                <div class="field">
+                  <label>标签（逗号分隔）</label>
+                  <input v-model="recordForm.tags" />
+                </div>
+                <div class="know-edit-actions">
+                  <button class="btn ghost" :disabled="saving" @click="editingRecord = null">取消</button>
+                  <button class="btn primary" :disabled="saving" @click="saveRecord(r.id)">
+                    {{ saving ? '保存中…' : '保存' }}
+                  </button>
+                </div>
+              </template>
+              <template v-else>
+                <div class="know-head">
+                  <span class="know-content-inline">{{ r.content }}</span>
+                  <span class="know-head-actions">
+                    <button class="btn ghost tiny" @click="startEditRecord(r.id)">编辑</button>
+                    <button class="btn ghost tiny" @click="removeRecord(r.id)">删除</button>
+                  </span>
+                </div>
+                <div v-if="tagsOf(r.tags).length" class="know-tags">
+                  <span v-for="t in tagsOf(r.tags)" :key="t" class="know-tag">{{ t }}</span>
+                </div>
+              </template>
+            </div>
+            <div v-if="!data.records.length" class="group-empty">暂无 RAG 记录</div>
+          </div>
         </div>
-      </div>
+
+        <div v-else class="knowledge-body">
+          <div class="knowledge-panel-head">
+            <div class="knowledge-panel-title">约定</div>
+            <div class="knowledge-panel-actions">
+              <button
+                class="btn ghost tiny"
+                :disabled="conventionDistilling || !requirementId"
+                @click="distillConvention"
+              >
+                {{ conventionDistilling ? '正在提炼…' : '从当前会话沉淀' }}
+              </button>
+              <button class="btn primary tiny" @click="startCreate">新建约定</button>
+            </div>
+          </div>
+          <div class="knowledge-panel-sub">约定是用户要求 Agent 遵守的行为规则，例如「修改前先确认工作区、禁止私自还原改动」。</div>
+
+          <div v-if="creating" class="know-item">
+            <div class="field">
+              <label>名称</label>
+              <input v-model="createForm.name" placeholder="例如：修改前先确认工作区" />
+            </div>
+            <div class="field">
+              <label>描述</label>
+              <input v-model="createForm.description" placeholder="一句话说明这条约定约束什么" />
+            </div>
+            <div class="field">
+              <label>适用场景</label>
+              <input v-model="createForm.when_to_use" placeholder="例如：修改代码或依赖之前" />
+            </div>
+            <div class="field">
+              <label>标签（逗号分隔）</label>
+              <input v-model="createForm.tags" placeholder="工作区，git，依赖" />
+            </div>
+            <div class="field">
+              <label>内容（Markdown，按条列出）</label>
+              <textarea
+                v-model="createForm.content"
+                rows="8"
+                placeholder="1. 修改前先执行 git status / git diff，发现用户手动改动必须先确认；&#10;2. 禁止私自执行 git restore / git checkout 还原用户改动；"
+              ></textarea>
+            </div>
+            <div class="know-edit-actions">
+              <button class="btn ghost" :disabled="creatingBusy" @click="creating = false">取消</button>
+              <button
+                class="btn primary"
+                :disabled="creatingBusy || !createForm.name.trim() || !createForm.content.trim()"
+                @click="saveConvention"
+              >
+                {{ creatingBusy ? '保存中…' : '保存' }}
+              </button>
+            </div>
+          </div>
+
+          <KnowledgeSkillCard
+            v-for="sk in conventions"
+            :key="sk.id"
+            :skill="sk"
+            :editing="editingSkill === sk.id"
+            :saving="saving"
+            @edit="startEditSkill(sk.id)"
+            @cancel="editingSkill = null"
+            @remove="removeSkill(sk.id)"
+            @save="saveSkill(sk.id, $event)"
+          />
+          <div v-if="!conventions.length && !creating" class="group-empty">暂无约定</div>
+        </div>
+      </template>
     </div>
   </div>
 </template>

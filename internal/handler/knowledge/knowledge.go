@@ -4,10 +4,17 @@ import (
 	"context"
 	"encoding/json"
 	"strings"
+	"unicode/utf8"
 
+	"take_it_easy/internal/constant"
 	"take_it_easy/internal/errs"
 	"take_it_easy/internal/handler"
 	"take_it_easy/internal/model"
+)
+
+const (
+	conventionNameMaxRunes    = 100
+	conventionContentMaxRunes = 6000
 )
 
 // ListReq 查询知识库。
@@ -336,5 +343,118 @@ func (h *DeleteRecord) Do(ctx context.Context) error {
 
 // After 无后置处理。
 func (h *DeleteRecord) After(ctx context.Context) error {
+	return nil
+}
+
+// CreateConventionReq 手动新增用户约定。
+type CreateConventionReq struct {
+	Name        string   `json:"name"`
+	Description string   `json:"description"`
+	WhenToUse   string   `json:"when_to_use"`
+	Content     string   `json:"content"`
+	Tags        []string `json:"tags"`
+}
+
+// CreateConventionRsp 返回新建的约定。
+type CreateConventionRsp struct {
+	Skill *model.KnowledgeSkill `json:"skill"`
+}
+
+// CreateConvention 保存一条用户手动编写的约定。
+type CreateConvention struct {
+	deps *handler.Deps
+	req  *CreateConventionReq
+	rsp  *CreateConventionRsp
+}
+
+// NewCreateConvention 创建约定新增处理器。
+func NewCreateConvention(req *CreateConventionReq, rsp *CreateConventionRsp, deps *handler.Deps) *CreateConvention {
+	return &CreateConvention{deps: deps, req: req, rsp: rsp}
+}
+
+// Before 校验名称与内容。
+func (h *CreateConvention) Before(ctx context.Context) error {
+	h.req.Name = strings.TrimSpace(h.req.Name)
+	h.req.Content = strings.TrimSpace(h.req.Content)
+	if h.req.Name == "" {
+		return errs.New(errs.CodeInvalidParam, "约定名称不能为空")
+	}
+	if utf8.RuneCountInString(h.req.Name) > conventionNameMaxRunes {
+		return errs.Newf(errs.CodeInvalidParam, "约定名称不能超过 %d 个字符", conventionNameMaxRunes)
+	}
+	if h.req.Content == "" {
+		return errs.New(errs.CodeInvalidParam, "约定内容不能为空")
+	}
+	if utf8.RuneCountInString(h.req.Content) > conventionContentMaxRunes {
+		return errs.Newf(errs.CodeInvalidParam, "约定内容不能超过 %d 个字符", conventionContentMaxRunes)
+	}
+	return nil
+}
+
+// Do 写入约定技能。
+func (h *CreateConvention) Do(ctx context.Context) error {
+	tags, _ := json.Marshal(h.req.Tags)
+	skill := &model.KnowledgeSkill{
+		Name:        h.req.Name,
+		Description: strings.TrimSpace(h.req.Description),
+		WhenToUse:   strings.TrimSpace(h.req.WhenToUse),
+		Content:     h.req.Content,
+		Tags:        string(tags),
+		Kind:        constant.KnowledgeKindConvention,
+	}
+	if err := h.deps.Store.CreateSkill(ctx, skill); err != nil {
+		return err
+	}
+	h.rsp.Skill = skill
+	return nil
+}
+
+// After 无后置处理。
+func (h *CreateConvention) After(ctx context.Context) error {
+	return nil
+}
+
+// DistillConventionReq 从需求会话提炼约定。
+type DistillConventionReq struct {
+	RequirementID int64 `json:"-"`
+}
+
+// DistillConventionRsp 返回提炼出的约定。
+type DistillConventionRsp struct {
+	Skill *model.KnowledgeSkill `json:"skill"`
+}
+
+// DistillConvention 把需求会话提炼为用户行为约定。
+type DistillConvention struct {
+	deps *handler.Deps
+	req  *DistillConventionReq
+	rsp  *DistillConventionRsp
+}
+
+// NewDistillConvention 创建约定提炼处理器。
+func NewDistillConvention(req *DistillConventionReq, rsp *DistillConventionRsp, deps *handler.Deps) *DistillConvention {
+	return &DistillConvention{deps: deps, req: req, rsp: rsp}
+}
+
+// Before 校验需求 ID。
+func (h *DistillConvention) Before(ctx context.Context) error {
+	if h.req.RequirementID <= 0 {
+		return errs.New(errs.CodeInvalidParam, "需求 ID 非法")
+	}
+	return nil
+}
+
+// Do 调用模型提炼并保存约定。
+func (h *DistillConvention) Do(ctx context.Context) error {
+	skill, err := h.deps.Engine.DistillConvention(ctx, h.req.RequirementID)
+	if err != nil {
+		return err
+	}
+	h.rsp.Skill = skill
+	return nil
+}
+
+// After 无后置处理。
+func (h *DistillConvention) After(ctx context.Context) error {
 	return nil
 }

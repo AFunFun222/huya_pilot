@@ -19,11 +19,10 @@ const titles = [
   '问答',
   '半径复查',
   '拆分',
-  '配置',
+  '配置-监控',
   '编码',
   '测试',
   '交付',
-  '监控',
 ]
 
 const keyTitles: Record<string, string> = {
@@ -34,11 +33,10 @@ const keyTitles: Record<string, string> = {
   grill: '问答',
   review_radius: '半径复查',
   split: '拆分',
-  config_docs: '配置',
+  config_docs: '配置-监控',
   code: '编码',
   test: '测试',
   deliver: '交付',
-  monitor: '监控',
 }
 
 const now = ref(Date.now())

@@ -84,9 +84,26 @@ export interface KnowledgeSkill {
   when_to_use: string
   content: string
   tags: string
+  kind: string
   source_requirement_id: number
   created_at: number
   updated_at: number
+}
+
+export interface CreateConventionPayload {
+  name: string
+  description: string
+  when_to_use: string
+  content: string
+  tags: string[]
+}
+
+export interface KnowledgeSkillDraft {
+  name: string
+  description: string
+  when_to_use: string
+  content: string
+  tags: string[]
 }
 
 export interface KnowledgeRecord {
@@ -195,4 +212,25 @@ export interface DeleteResult {
   workspace_path: string
   workspace_removed: boolean
   warning?: string
+}
+
+export interface PromptPlaceholder {
+  name: string
+  desc: string
+}
+
+export interface PromptItem {
+  step_no: number
+  step_key: string
+  title: string
+  editable: boolean
+  template: string
+  is_custom: boolean
+  note: string
+  updated_at: number
+}
+
+export interface PromptData {
+  steps: PromptItem[]
+  placeholders: PromptPlaceholder[]
 }

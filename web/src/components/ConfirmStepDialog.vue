@@ -21,7 +21,7 @@ const splitWanted = ref(false)
 const html = computed(() => marked.parse(props.message || '', { async: false }) as string)
 const placeholder = computed(() => {
   if (props.stepNo === 5) return '填写 tdd 或 sdd 选择开发模式；可补充说明'
-  if (props.stepNo === 12) return '填写 a 或 b 选择监控方案；可补充说明'
+  if (props.stepNo === 8) return '填写 a 或 b 选择监控方案；可补充说明'
   return '可选：修改意见或补充说明'
 })
 
@@ -48,7 +48,7 @@ function act(decision: string) {
           <input v-model="splitWanted" type="checkbox" />
           <span>需要拆分需求文档（生成「拆分/」子文档）</span>
         </label>
-        <div class="field-hint">默认不拆分；勾选后才执行第 7 步，否则跳过并直接进入第 8 步配置文档。</div>
+        <div class="field-hint">默认不拆分；勾选后才执行第 7 步，否则跳过并直接进入第 8 步「配置-监控」。</div>
       </div>
 
       <div class="field">

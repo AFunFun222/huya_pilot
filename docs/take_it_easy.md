@@ -11,7 +11,7 @@
 
 ### 1.1 一句话目标
 
-用一个本地 Web 应用把 12 步研发流程串起来：每一步都由本机 `claude` CLI 执行，执行过程实时可见，关键节点必须由人确认后才继续，最终产出可直接提交的代码、测试报告、配置变更文档与线上监控方案。
+用一个本地 Web 应用把 11 步研发流程串起来：每一步都由本机 `claude` CLI 执行，执行过程实时可见，关键节点必须由人确认后才继续，最终产出可直接提交的代码、测试报告、配置变更文档与线上监控方案。
 
 ### 1.2 一期范围
 
@@ -21,7 +21,7 @@
 - 调起本机 `claude` 以 headless 模式执行各步骤。
 - 自动权限仅在 workspace 内生效，红线命令一律拦截。
 - 第 11 步只允许「提交 / 推送 / 合并到测试分支 / 发布测试环境（需确认）」，生产发布只生成草案。
-- 第 12 步只生成监控 Prompt 与 HTML 报告模板，不代跑线上监控。
+- 第 8 步选择监控方案；第 11 步交付时由 Agent 扫描本分支实际接口并引用具体文档路径，生成监控 Prompt 与 HTML 模板，不代跑线上监控。
 
 ### 1.3 明确不做
 
@@ -38,10 +38,10 @@
 
 | 术语 | 含义 |
 | --- | --- |
-| 需求（Requirement） | 一条研发任务，绑定一个 workspace、一组服务仓、一条对话、一条 12 步流程 |
+| 需求（Requirement） | 一条研发任务，绑定一个 workspace、一组服务仓、一条对话、一条 11 步流程 |
 | Workspace | 需求的工作目录，服务仓直接克隆在其根下 |
 | 服务（Service） | 一个独立 Git 仓库，如 `acommunity_store_svr` |
-| 步骤（Step） | 12 步流程中的一步，有独立状态、输入、输出、日志 |
+| 步骤（Step） | 11 步流程中的一步，有独立状态、输入、输出、日志 |
 | 关卡（Gate） | 必须人工确认才能继续的暂停点 |
 | 红线（Red Line） | 任何情况下都不允许由 Agent 执行的操作 |
 | 执行弹窗 | 实时展示当前步骤 Agent 输出、工具调用、耗时与失败的浮层 |
@@ -303,7 +303,7 @@ pending → running → succeeded
 
 ### 6.3 人工关卡（Gate）
 
-> `confirm_every_step` 默认开启：12 步中每一步执行完成后都会停在 `waiting_human`，人工确认后才执行下一步；设为 `false` 时恢复为仅内置关卡暂停。
+> `confirm_every_step` 默认开启：11 步中每一步执行完成后都会停在 `waiting_human`，人工确认后才执行下一步；设为 `false` 时恢复为仅内置关卡暂停。
 
 | Gate | 位置 | 人需要确认什么 |
 | --- | --- | --- |
@@ -314,16 +314,16 @@ pending → running → succeeded
 | G4 | 第 5 步后 | 两轮问答完成，TDD/SDD 模式确认 |
 | G5 | 第 6 步后 | 最小修改半径方案通过 |
 | G5.5 | 第 7 步后 | 拆分文档覆盖完整、可直接执行 |
+| G5.6 | 第 8 步后 | SQL/Apollo 配置文档确认；监控方案 a/b 选择 |
 | G6 | 第 9 步后 | 各仓代码变更完成，确认可进入测试 |
 | G7 | 第 10 步后 | 测试报告通过（失败时可要求修复重跑） |
-| G8 | 第 11 步 | 逐仓确认 commit/push、合并测试分支、测试环境发布 |
-| G9 | 第 12 步 | 监控方案 a/b 选择（每次询问） |
+| G8 | 第 11 步 | 逐仓确认 commit/push、合并测试分支、测试环境发布；确认发布草案与监控方案 |
 
 关卡呈现格式固定为三段：**做了什么 + 产物路径 + 需要你决定什么**。
 
 ---
 
-## 7. 12 步流程定义
+## 7. 11 步流程定义
 
 > 所有步骤由 `claude` 在 workspace 内执行；Go 侧负责编排、落库、推送事件、执行关卡。skill 以提示词形式写入该步的 prompt。
 
@@ -350,7 +350,7 @@ pending → running → succeeded
 
 ### Step 3 — 多格式解析与需求整理
 
-- 动作：扫描 `docs/<需求名>/` 与用户上传目录：
+- 动作：只扫描本需求目录 `docs/<需求名>/`（含子目录），不扫描工作区其他目录或其他需求的存量资料：
   - `.pdf` → 调用 skill `/pdf` 提取内容；
   - `.xlsx` → 调用 skill `/xlsx` 解析数据；
   - `.png/.jpg` → 使用 Claude 多模态识图做 OCR（不额外安装 OCR 引擎）。
@@ -361,7 +361,7 @@ pending → running → succeeded
 
 ### Step 4 — 深度需求分析
 
-- 动作：调用 skill `/requirements-analysis`，结合 codegraph 做影响面分析，输出：
+- 动作：调用 skill `/requirements-analysis`，结合 codegraph 做影响面分析（仓库无 `.codegraph/` 时先执行 `codegraph init` 建索引），输出：
   - 目标、范围、非目标
   - 涉及服务/模块/接口清单
   - 影响面与风险
@@ -398,22 +398,26 @@ pending → running → succeeded
 
 - 动作：把分析报告拆成多个可独立执行的子文档，放入新建 folder。
 - 产物：`docs/<需求名>/拆分/01-xxx.md`、`02-xxx.md`……每份含范围、验收点、涉及文件、依赖关系。
-- 关卡：G5.5（拆分结果确认）。是否执行拆分在确认第 6 步时勾选，**默认不拆分**；勾选后才执行，否则跳过本步直接进入第 8 步（配置文档）。
+- 关卡：G5.5（拆分结果确认）。是否执行拆分在确认第 6 步时勾选，**默认不拆分**；勾选后才执行，否则跳过本步直接进入第 8 步（配置-监控）。
 
-### Step 8 — SQL 与配置文档
+### Step 8 — 配置-监控
 
-- 动作：对本次新增/变更的数据库与 Apollo 配置按需产出文档：
+- 配置文档动作：对本次新增/变更的数据库与 Apollo 配置按需产出文档：
   - 若涉及表结构或数据迁移：`docs/<需求名>/config/<需求名>.sql`，不使用 `NOT NULL`，用 `DEFAULT`；附索引检查结论；**所有变更合并到这一份 SQL 文件，禁止拆成多个 .sql**；
   - `docs/<需求名>/config/<需求名>_apollo.yaml`：Apollo 配置项、默认值、作用域、回滚方式；
   - 不生成 `trpc_go.yaml`。
-- 要求：SQL 变更与代码变更一一对应；配置项注明默认值、作用域、回滚方式。
-- 关卡：无独立关卡；`confirm_every_step` 开启时本步也会暂停确认。
+- 配置要求：SQL 变更与代码变更一一对应；配置项注明默认值、作用域、回滚方式。
+- 监控方案：确认本步时选择 a 或 b（默认 b），具体监控 Prompt 在第 11 步生成：
+  - **方案 a（2 小时高频）**：前 30 分钟每 10 分钟一份报告，后 90 分钟每 20 分钟一份，2 小时停止并汇总。
+  - **方案 b（24 小时递减）**：前 1 小时每 15 分钟一份，之后每小时一份，24 小时停止并汇总。
+- 产物：`docs/<需求名>/config/*`。
+- 关卡：G5.6（配置文档确认 + 监控方案 a/b 选择）。
 
 ### Step 9 — 协议检索与编码
 
 - 动作：
   1. 先阅读 `docs/<需求名>/config/` 下的 SQL 与 Apollo 配置文档；
-  2. 若仓库存在 `.codegraph/`，调用 codegraph（MCP 或 `codegraph explore`）搜索已有协议与接口范式（handler 结构、错误码、RPC 定义、DAO 模式）；不存在则退回代码检索并在弹窗标注。
+  2. 若仓库无 `.codegraph/`，先执行 `codegraph init` 建索引；索引成功则调用 codegraph（MCP 或 `codegraph explore`）搜索已有协议与接口范式（handler 结构、错误码、RPC 定义、DAO 模式）；只有 init 失败才退回代码检索并在弹窗标注。
   3. 调用 skill `/proto-interface` 进行开发。
   4. 硬性约束：代码必须符合 `/go-coding-standards` 与全局 CLAUDE.md：
      - `handler.NewXXX` + Before-Do-After；
@@ -440,7 +444,7 @@ pending → running → succeeded
 - 失败处理：报告出结果后停在 G7，由人决定「要求修复并重跑 / 接受现状 / 跳过」。
 - 关卡：G7。
 
-### Step 11 — 提交、推送、合并与发布草案
+### Step 11 — 提交、推送、合并与发布草案（含监控方案）
 
 - 动作（逐仓、逐项确认）：
   1. `git add` + `git commit`（提交信息含需求名与步骤摘要）；
@@ -450,22 +454,14 @@ pending → running → succeeded
      - 其他仓库 → `feature/test`；
      - 映射可配置；未命中映射时必须人工指定。
   4. `/cd-dev`：生成测试环境发布参数草案并展示；**测试环境发布需人工确认后才可执行**；生产环境只生成草案，永不执行。
+- 监控方案：本步执行时调用 Agent，按第 8 步选定的 a/b 节奏生成：
+  - 扫描各服务仓 `git diff <base_commit>` 与 `git status`，识别本分支实际新增/修改的接口（tRPC 方法、HTTP 路由、RPC 方法、文件路径）；
+  - 从需求文档目录中选择相关文档，并在 Prompt 中写具体相对路径（如 `docs/支付渠道提示气泡/需求解析整理.md`），禁止使用「以 PRD 为准」；
+  - 生成监控 Prompt（接口清单、验收依据、指标、节奏、报告内容、告警条件、HTML 输出要求）与 HTML 报告模板。
 - 合并冲突：默认 `auto_resolve_conflicts: true`，会调用 Agent 理解双方改动后解决冲突、执行 gofmt/go build 验证并 `git add`；引擎确认无冲突标记后提交 merge 并推送。若仍无法解决，则 `merge --abort` 并切回需求分支，不做部分推送。
 - **红线**：不合并 master、不发布生产、不 force push、不删除分支。
-- 产物：执行记录中的「11. 发布草案」「11. 发布记录」章节（各仓命令、目标分支、发布参数、回滚方式、审计记录）。
-- 关卡：G8。
-
-### Step 12 — 线上监控方案
-
-- 动作：每次询问选择 a 或 b（默认 b，需确认）：
-  - **方案 a（2 小时高频）**：前 30 分钟每 10 分钟一份报告，后 90 分钟每 20 分钟一份，2 小时停止并汇总。
-  - **方案 b（24 小时递减）**：前 1 小时每 15 分钟一份，之后每小时一份，24 小时停止并汇总。
-- 产出：
-  - 200–500 字的监控 Prompt（含服务/接口清单、指标、报告节奏、停止条件、异常立即告警）；
-  - HTML 总报告模板；
-  - 报告保存路径建议。
-- 产物：`docs/<需求名>/监控方案.md` + `监控报告模板.html`。
-- 关卡：G9。
+- 产物：执行记录中的「11. 发布草案」「11. 发布记录」章节、`docs/<需求名>/监控方案.md`、`监控报告模板.html`。
+- 关卡：G8（发布草案与监控方案确认）。
 
 ---
 
@@ -551,7 +547,7 @@ claude -p "<step prompt>" \
 
 ```
 ┌──────────────┬──────────────────────────────────────────────┐
-│ 需求列表      │ 顶栏：需求名 · 分支 · 第 N/12 步 · 执行详情按钮  │
+│ 需求列表      │ 顶栏：需求名 · 分支 · 第 N/11 步 · 执行详情按钮  │
 │              ├──────────────────────────────────────────────┤
 │ 正在进行      │                                              │
 │  · 需求 A ⏸  │           对话区（GPT 式）                     │
@@ -631,12 +627,18 @@ claude -p "<step prompt>" \
 | POST | `/requirements/{id}/services/clone` | 确认 clone（body：服务列表） |
 | GET | `/requirements/{id}/artifacts` | 产物索引 |
 | GET | `/services` | 新建需求的常用服务候选（`common_services` + `services`） |
-| GET | `/knowledge` | 经验库列表（Skills + RAG 记录） |
-| POST | `/requirements/{id}/knowledge/distill` | 将需求会话沉淀为 1 个 Skill + RAG 记录（同会话覆盖旧数据） |
+| GET | `/knowledge` | 经验库列表（任务级 Skills + 约定 + RAG 记录，Skill 带 `kind`） |
+| POST | `/requirements/{id}/knowledge/distill` | 将需求会话沉淀为 1 个任务级 Skill + RAG 记录（同会话覆盖旧数据） |
+| POST | `/knowledge/conventions` | 新建用户约定（body：{name, description, when_to_use, content, tags}） |
+| POST | `/requirements/{id}/knowledge/conventions/distill` | 从需求会话提炼 1 条用户约定（同会话覆盖旧数据） |
 | POST | `/knowledge/optimize` | 让 Agent 按指令重写选中的 Skills（body：{skill_ids, instruction}） |
-| DELETE | `/knowledge/skills/{id}` | 删除技能 |
+| PUT | `/knowledge/skills/{id}` | 编辑技能或约定 |
+| DELETE | `/knowledge/skills/{id}` | 删除技能或约定 |
 | DELETE | `/knowledge/records/{id}` | 删除 RAG 记录 |
 | GET/PATCH | `/settings` | 全局配置（前缀、并发、超时、分支映射） |
+| GET | `/prompts` | 第 1–11 步提示词列表（模板、是否自定义、占位符说明） |
+| PUT | `/prompts/{step}` | 保存某一步的自定义提示词（body：{template}），下次执行生效 |
+| DELETE | `/prompts/{step}` | 恢复某一步的内置提示词 |
 
 SSE 事件类型：`requirement.updated`、`step.started`、`step.log`、`step.tool`、`step.gate`、`step.finished`、`step.failed`、`message.created`、`artifact.created`、`redline.denied`。
 
@@ -699,17 +701,17 @@ SSE 事件类型：`requirement.updated`、`step.started`、`step.log`、`step.t
 
 ### M4 配置、编码与测试（Step 8–10）
 
-- codegraph 检索、proto-interface 编码、配置文档、单测生成与执行、测试报告。
-- 验收：改动符合编码规范；测试报告含失败详情；关卡片可决策。
+- codegraph 检索、proto-interface 编码、配置文档、监控方案 a/b 选择、单测生成与执行、测试报告。
+- 验收：改动符合编码规范；测试报告含失败详情；关卡片可决策；监控方案在第 8 步确认时每次询问。
 
-### M5 交付与监控（Step 11–12）
+### M5 交付与监控（Step 11）
 
-- 逐仓 commit/push、测试分支合并、发布草案、监控 Prompt 与 HTML 模板。
-- 验收：红线永不越界；监控 Prompt 200–500 字；方案每次询问。
+- 逐仓 commit/push、测试分支合并、发布草案；按本分支实际接口与具体文档路径生成监控 Prompt 与 HTML 模板。
+- 验收：红线永不越界；发布动作逐仓确认；监控 Prompt 写清接口清单与文档路径，不出现「以 PRD 为准」。
 
 ### 全局验收标准
 
-1. 12 步均可单独触发、重跑、查看日志。
+1. 11 步均可单独触发、重跑、查看日志。
 2. 所有人工关卡都停在 `waiting_human` 且对话中有卡片。
 3. 任意时刻无法通过本工具合并 master 或发布生产。
 4. 同一需求可中断后从断点恢复。
@@ -723,7 +725,7 @@ SSE 事件类型：`requirement.updated`、`step.started`、`step.log`、`step.t
 | --- | --- | --- |
 | `/branch-diff-test-cases` 本机不存在 | 第 10 步无法调用 | 内置等价模板，弹窗标注降级 |
 | huya 服务清单无 API | 漏服务提醒依赖本地证据 | 关键词 + 依赖 + 历史共现；后续接 API |
-| 部分仓库无 `.codegraph/` | 协议检索退化 | 退回代码检索并提示用户可建立索引 |
+| 部分仓库无 `.codegraph/` | 协议检索退化 | 第 4 步自动执行 `codegraph init` 建索引；只有 init 失败才退回代码检索并提示用户 |
 | `--permission-mode bypassPermissions` 行为随 CLI 版本变化 | 免确认失效或过度放行 | 启动时探测 CLI 版本；失败则回退 `--allowedTools` 白名单并提示 |
 | `cd-dev` 需要登录态 | 发布草案无法自动化 | 仅生成命令，由人执行 |
 | Node 环境 | 前端无法构建 | 已在本机安装 Node LTS |
@@ -762,7 +764,7 @@ SSE 事件类型：`requirement.updated`、`step.started`、`step.log`、`step.t
 | 2 | 一个需求 = 一个 workspace + 多个服务仓，仓库直接置于需求目录下 |
 | 3 | 左侧按「进行中 / 历史 / 归档」分组 |
 | 4 | 阶段级人工关卡；工作区内自动权限，红线命令拦截 |
-| 5 | 12 步可一键启动、暂停、单步重跑、跳步、断点恢复 |
+| 5 | 11 步可一键启动、暂停、单步重跑、跳步、断点恢复 |
 | 6 | 每步 spawn headless claude，同需求复用 session |
 | 7 | 执行弹窗实时展示流式输出、工具调用、耗时与失败 |
 | 8 | 不合并 master、不发布生产；测试环境发布需确认 |

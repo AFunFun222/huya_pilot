@@ -13,8 +13,10 @@ import GrillQuestionsDialog from './components/GrillQuestionsDialog.vue'
 import KnowledgeDialog from './components/KnowledgeDialog.vue'
 import RecordViewer from './components/RecordViewer.vue'
 import ServicePicker from './components/ServicePicker.vue'
+import SettingsDialog from './components/SettingsDialog.vue'
 import WelcomePanel from './components/WelcomePanel.vue'
 import { api } from './api'
+import { STEP_TOTAL } from './constants'
 import type { ChatLog, CreatePayload, Detail, GrillRound, Message, Requirement, StreamEvent } from './types'
 
 const requirements = ref<Requirement[]>([])
@@ -34,6 +36,7 @@ const showDelete = ref(false)
 const showDocs = ref(false)
 const showRecord = ref(false)
 const showKnowledge = ref(false)
+const showSettings = ref(false)
 const showDev = ref(false)
 const confirmOpen = ref(false)
 const showPicker = ref(false)
@@ -560,9 +563,11 @@ onBeforeUnmount(closeStream)
       :history="history"
       :archived="archived"
       :selected-id="selectedId"
+      :step-total="STEP_TOTAL"
       @select="selectRequirement"
       @create="showNew = true"
       @knowledge="showKnowledge = true"
+      @settings="showSettings = true"
     />
 
     <main v-if="detail" class="main">
@@ -572,7 +577,7 @@ onBeforeUnmount(closeStream)
           <div class="meta">
             <span>{{ detail.requirement.branch_name }}</span>
             <span>{{ statusText[detail.requirement.status] || detail.requirement.status }}</span>
-            <span>第 {{ detail.requirement.current_step }}/12 步</span>
+            <span>第 {{ detail.requirement.current_step }}/{{ STEP_TOTAL }} 步</span>
             <span v-if="detail.requirement.dev_mode">{{ detail.requirement.dev_mode.toUpperCase() }}</span>
             <span>{{ detail.repos.length }} 个服务</span>
           </div>
@@ -698,6 +703,8 @@ onBeforeUnmount(closeStream)
       :requirement-id="selectedId || 0"
       @close="showKnowledge = false"
     />
+
+    <SettingsDialog v-if="showSettings" @close="showSettings = false" />
 
     <GrillQuestionsDialog
       v-if="grillOpen && grillRound"

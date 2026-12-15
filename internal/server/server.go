@@ -16,6 +16,7 @@ import (
 	"take_it_easy/internal/handler"
 	cathandler "take_it_easy/internal/handler/catalog"
 	khandler "take_it_easy/internal/handler/knowledge"
+	phandler "take_it_easy/internal/handler/promptcfg"
 	reqhandler "take_it_easy/internal/handler/requirement"
 	sethandler "take_it_easy/internal/handler/setting"
 	"take_it_easy/internal/model"
@@ -59,17 +60,23 @@ func (s *Server) routes() {
 	s.mux.HandleFunc("GET /api/requirements/{id}/document", s.readDocument)
 	s.mux.HandleFunc("GET /api/requirements/{id}/record", s.readRecord)
 	s.mux.HandleFunc("POST /api/requirements/{id}/reveal", s.revealRequirement)
+	s.mux.HandleFunc("POST /api/requirements/{id}/monitor/regenerate", s.regenerateMonitor)
 	s.mux.HandleFunc("GET /api/requirements/{id}/events", s.handleEvents)
 	s.mux.HandleFunc("GET /api/settings", s.getSettings)
 	s.mux.HandleFunc("PATCH /api/settings", s.updateSettings)
+	s.mux.HandleFunc("GET /api/prompts", s.getPrompts)
+	s.mux.HandleFunc("PUT /api/prompts/{step}", s.updatePrompt)
+	s.mux.HandleFunc("DELETE /api/prompts/{step}", s.resetPrompt)
 	s.mux.HandleFunc("GET /api/services", s.listServices)
 	s.mux.HandleFunc("GET /api/knowledge", s.listKnowledge)
 	s.mux.HandleFunc("POST /api/knowledge/optimize", s.optimizeKnowledge)
+	s.mux.HandleFunc("POST /api/knowledge/conventions", s.createConvention)
 	s.mux.HandleFunc("DELETE /api/knowledge/skills/{id}", s.deleteKnowledgeSkill)
 	s.mux.HandleFunc("PUT /api/knowledge/skills/{id}", s.updateKnowledgeSkill)
 	s.mux.HandleFunc("DELETE /api/knowledge/records/{id}", s.deleteKnowledgeRecord)
 	s.mux.HandleFunc("PUT /api/knowledge/records/{id}", s.updateKnowledgeRecord)
 	s.mux.HandleFunc("POST /api/requirements/{id}/knowledge/distill", s.distillKnowledge)
+	s.mux.HandleFunc("POST /api/requirements/{id}/knowledge/conventions/distill", s.distillConvention)
 	s.mux.Handle("/", web.Handler())
 }
 
@@ -365,6 +372,17 @@ func (s *Server) revealRequirement(w http.ResponseWriter, r *http.Request) {
 	handler.WriteOK(w, rsp)
 }
 
+func (s *Server) regenerateMonitor(w http.ResponseWriter, r *http.Request) {
+	req := &reqhandler.MonitorReq{ID: pathID(r)}
+	rsp := &reqhandler.MonitorRsp{}
+	h := reqhandler.NewMonitor(req, rsp, s.deps)
+	if err := basics.HandlerRequest(r.Context(), h); err != nil {
+		handler.WriteError(w, err)
+		return
+	}
+	handler.WriteOK(w, rsp)
+}
+
 func (s *Server) listServices(w http.ResponseWriter, r *http.Request) {
 	req := &cathandler.ListReq{}
 	rsp := &cathandler.ListRsp{}
@@ -410,6 +428,40 @@ func (s *Server) distillKnowledge(w http.ResponseWriter, r *http.Request) {
 	req := &khandler.DistillReq{RequirementID: pathID(r)}
 	rsp := &khandler.DistillRsp{}
 	h := khandler.NewDistill(req, rsp, s.deps)
+	if err := basics.HandlerRequest(r.Context(), h); err != nil {
+		handler.WriteError(w, err)
+		return
+	}
+	handler.WriteOK(w, rsp)
+}
+
+func (s *Server) createConvention(w http.ResponseWriter, r *http.Request) {
+	var body struct {
+		Name        string   `json:"name"`
+		Description string   `json:"description"`
+		WhenToUse   string   `json:"when_to_use"`
+		Content     string   `json:"content"`
+		Tags        []string `json:"tags"`
+	}
+	if err := handler.Bind(r, &body); err != nil {
+		handler.WriteError(w, err)
+		return
+	}
+	req := &khandler.CreateConventionReq{Name: body.Name, Description: body.Description,
+		WhenToUse: body.WhenToUse, Content: body.Content, Tags: body.Tags}
+	rsp := &khandler.CreateConventionRsp{}
+	h := khandler.NewCreateConvention(req, rsp, s.deps)
+	if err := basics.HandlerRequest(r.Context(), h); err != nil {
+		handler.WriteError(w, err)
+		return
+	}
+	handler.WriteOK(w, rsp)
+}
+
+func (s *Server) distillConvention(w http.ResponseWriter, r *http.Request) {
+	req := &khandler.DistillConventionReq{RequirementID: pathID(r)}
+	rsp := &khandler.DistillConventionRsp{}
+	h := khandler.NewDistillConvention(req, rsp, s.deps)
 	if err := basics.HandlerRequest(r.Context(), h); err != nil {
 		handler.WriteError(w, err)
 		return
@@ -506,6 +558,46 @@ func (s *Server) updateSettings(w http.ResponseWriter, r *http.Request) {
 	req := &sethandler.UpdateReq{Key: body.Key, Value: body.Value}
 	rsp := &sethandler.UpdateRsp{}
 	h := sethandler.NewUpdate(req, rsp, s.deps)
+	if err := basics.HandlerRequest(r.Context(), h); err != nil {
+		handler.WriteError(w, err)
+		return
+	}
+	handler.WriteOK(w, rsp)
+}
+
+func (s *Server) getPrompts(w http.ResponseWriter, r *http.Request) {
+	req := &phandler.GetReq{}
+	rsp := &phandler.GetRsp{}
+	h := phandler.NewGet(req, rsp, s.deps)
+	if err := basics.HandlerRequest(r.Context(), h); err != nil {
+		handler.WriteError(w, err)
+		return
+	}
+	handler.WriteOK(w, rsp)
+}
+
+func (s *Server) updatePrompt(w http.ResponseWriter, r *http.Request) {
+	var body struct {
+		Template string `json:"template"`
+	}
+	if err := handler.Bind(r, &body); err != nil {
+		handler.WriteError(w, err)
+		return
+	}
+	req := &phandler.UpdateReq{StepNo: gconv.Int(r.PathValue("step")), Template: body.Template}
+	rsp := &phandler.UpdateRsp{}
+	h := phandler.NewUpdate(req, rsp, s.deps)
+	if err := basics.HandlerRequest(r.Context(), h); err != nil {
+		handler.WriteError(w, err)
+		return
+	}
+	handler.WriteOK(w, rsp)
+}
+
+func (s *Server) resetPrompt(w http.ResponseWriter, r *http.Request) {
+	req := &phandler.ResetReq{StepNo: gconv.Int(r.PathValue("step"))}
+	rsp := &phandler.ResetRsp{}
+	h := phandler.NewReset(req, rsp, s.deps)
 	if err := basics.HandlerRequest(r.Context(), h); err != nil {
 		handler.WriteError(w, err)
 		return

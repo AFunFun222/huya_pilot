@@ -127,6 +127,7 @@ CREATE TABLE IF NOT EXISTS knowledge_skills (
   when_to_use            TEXT DEFAULT '',
   content                TEXT DEFAULT '',
   tags                   TEXT DEFAULT '[]',
+  kind                   TEXT DEFAULT 'task',
   source_requirement_id  INTEGER DEFAULT 0,
   created_at             INTEGER DEFAULT 0,
   updated_at             INTEGER DEFAULT 0

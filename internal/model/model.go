@@ -128,6 +128,7 @@ type KnowledgeSkill struct {
 	WhenToUse           string `json:"when_to_use"`
 	Content             string `json:"content"`
 	Tags                string `json:"tags"`
+	Kind                string `json:"kind"`
 	SourceRequirementID int64  `json:"source_requirement_id"`
 	CreatedAt           int64  `json:"created_at"`
 	UpdatedAt           int64  `json:"updated_at"`
