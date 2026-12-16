@@ -57,10 +57,14 @@ const (
 	MsgKindResult    = "result"
 	MsgKindArtifact  = "artifact"
 	MsgKindQuestions = "questions"
+	MsgKindOral      = "oral"
 
 	// KnowledgeKindTask is a session summary skill; KnowledgeKindConvention is a user behavior rule.
 	KnowledgeKindTask       = "task"
 	KnowledgeKindConvention = "convention"
+
+	// SettingNotifyWebhook stores the WeCom webhook URL set through the local settings API.
+	SettingNotifyWebhook = "notify.webhook"
 
 	EventLog           = "log"
 	EventTool          = "tool"

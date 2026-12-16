@@ -63,6 +63,12 @@ export const api = {
   start(id: number): Promise<void> {
     return request<void>(`/requirements/${id}/start`, { method: 'POST' })
   },
+  submitOral(id: number, content: string, skip = false): Promise<void> {
+    return request<void>(`/requirements/${id}/oral`, {
+      method: 'POST',
+      body: JSON.stringify({ content, skip }),
+    })
+  },
   cancel(id: number): Promise<void> {
     return request<void>(`/requirements/${id}/cancel`, { method: 'POST' })
   },

@@ -37,6 +37,7 @@ type Config struct {
 	LocalSearchRoots     []string          `yaml:"local_search_roots" json:"local_search_roots"`
 	GitLabAPIURL         string            `yaml:"gitlab_api_url" json:"gitlab_api_url"`
 	GitLabToken          string            `yaml:"gitlab_token" json:"-"`
+	NotifyWebhook        string            `yaml:"notify_webhook" json:"-"`
 	BranchTargets        map[string]string `yaml:"branch_targets" json:"branch_targets"`
 	CommonServices       []string          `yaml:"common_services" json:"common_services"`
 	Services             []Service         `yaml:"services" json:"services"`
@@ -192,6 +193,10 @@ func (c *Config) normalize() {
 	}
 	if c.GitLabToken == "" {
 		c.GitLabToken = os.Getenv("GITLAB_TOKEN")
+	}
+	c.NotifyWebhook = strings.TrimSpace(c.NotifyWebhook)
+	if c.NotifyWebhook == "" {
+		c.NotifyWebhook = strings.TrimSpace(os.Getenv("NOTIFY_WEBHOOK"))
 	}
 }
 

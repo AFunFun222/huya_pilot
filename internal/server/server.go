@@ -43,6 +43,7 @@ func (s *Server) routes() {
 	s.mux.HandleFunc("GET /api/requirements", s.listRequirements)
 	s.mux.HandleFunc("GET /api/requirements/{id}", s.getRequirement)
 	s.mux.HandleFunc("POST /api/requirements/{id}/start", s.startRequirement)
+	s.mux.HandleFunc("POST /api/requirements/{id}/oral", s.submitOral)
 	s.mux.HandleFunc("POST /api/requirements/{id}/cancel", s.cancelRequirement)
 	s.mux.HandleFunc("POST /api/requirements/{id}/delete", s.deleteRequirement)
 	s.mux.HandleFunc("POST /api/requirements/{id}/steps/{no}/run", s.runStep)
@@ -133,6 +134,25 @@ func (s *Server) startRequirement(w http.ResponseWriter, r *http.Request) {
 	req := &reqhandler.StartReq{ID: pathID(r)}
 	rsp := &reqhandler.StartRsp{}
 	h := reqhandler.NewStart(req, rsp, s.deps)
+	if err := basics.HandlerRequest(r.Context(), h); err != nil {
+		handler.WriteError(w, err)
+		return
+	}
+	handler.WriteOK(w, rsp)
+}
+
+func (s *Server) submitOral(w http.ResponseWriter, r *http.Request) {
+	var body struct {
+		Content string `json:"content"`
+		Skip    bool   `json:"skip"`
+	}
+	if err := handler.Bind(r, &body); err != nil {
+		handler.WriteError(w, err)
+		return
+	}
+	req := &reqhandler.OralReq{ID: pathID(r), Content: body.Content, Skip: body.Skip}
+	rsp := &reqhandler.OralRsp{}
+	h := reqhandler.NewOral(req, rsp, s.deps)
 	if err := basics.HandlerRequest(r.Context(), h); err != nil {
 		handler.WriteError(w, err)
 		return

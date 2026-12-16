@@ -130,6 +130,12 @@ func (e *Engine) runLoop(ctx context.Context, reqID int64) {
 			e.setReqStatus(ctx, reqID, constant.ReqStatusRunning, next)
 			continue
 		}
+		if paused, pauseErr := e.maybePauseForOral(ctx, req, st); pauseErr != nil {
+			e.markReqFailed(ctx, reqID, no)
+			return
+		} else if paused {
+			return
+		}
 		gate, err := e.executeStepLocked(ctx, req, st, false)
 		if e.isStopped(ctx, reqID) {
 			return
@@ -192,6 +198,13 @@ func (e *Engine) runSingle(ctx context.Context, reqID int64, stepNo int, clean b
 	}
 	st, err := e.store.GetStep(ctx, reqID, stepNo)
 	if err != nil {
+		return
+	}
+	if paused, pauseErr := e.maybePauseForOral(ctx, req, st); pauseErr != nil {
+		_ = e.store.UpdateRequirementStatus(ctx, reqID, constant.ReqStatusFailed)
+		e.publishRequirement(ctx, reqID)
+		return
+	} else if paused {
 		return
 	}
 	gate, err := e.executeStepLocked(ctx, req, st, clean)
@@ -348,6 +361,7 @@ func (e *Engine) Skip(ctx context.Context, reqID int64, stepNo int) error {
 	if err := e.store.UpdateStep(ctx, st); err != nil {
 		return err
 	}
+	e.notifyStepDone(req, st, st.FinishedAt, "已跳过", "")
 	next := stepNo + 1
 	if next > constant.StepTotal {
 		e.complete(ctx, req)
@@ -570,6 +584,7 @@ func (e *Engine) executeStepLocked(ctx context.Context, req *model.Requirement, 
 		e.addMessage(ctx, req.ID, constant.RoleAssistant, constant.MsgKindText,
 			"步骤「"+constant.StepTitle(st.StepNo)+"」"+msg+"。", st.StepNo)
 		e.publishStepEvent(ctx, req.ID, st, constant.EventStepFailed, map[string]any{"step_no": st.StepNo, "error": st.ErrorMsg})
+		e.notifyStepDone(req, st, st.FinishedAt, "失败", st.ErrorMsg)
 		return false, err
 	}
 	if gate {
@@ -585,9 +600,11 @@ func (e *Engine) executeStepLocked(ctx context.Context, req *model.Requirement, 
 	if gate {
 		e.addMessage(ctx, req.ID, constant.RoleAssistant, constant.MsgKindGate, gateMessage(st.StepNo), st.StepNo)
 		e.publishStepEvent(ctx, req.ID, st, constant.EventStepGate, map[string]any{"step_no": st.StepNo, "title": constant.StepTitle(st.StepNo)})
+		e.notifyStepDone(req, st, time.Now().Unix(), "等待确认", "")
 		return true, nil
 	}
 	e.publishStepEvent(ctx, req.ID, st, constant.EventStepFinished, map[string]any{"step_no": st.StepNo, "status": st.Status})
+	e.notifyStepDone(req, st, st.FinishedAt, "已完成", "")
 	return false, nil
 }
 

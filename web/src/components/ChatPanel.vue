@@ -80,7 +80,7 @@ function onGateRun(step: number) {
       <div v-if="!messages.length" class="empty-chat">
         <div class="empty-title">开始你的需求</div>
         <p>
-          创建需求后先确认候选服务并克隆；点击「开始流程」后，12 个步骤会逐步执行，并在关键节点停下来等待你确认。
+          创建需求后先确认候选服务并克隆；点击「开始流程」后，11 个步骤会逐步执行，并在关键节点停下来等待你确认。
         </p>
       </div>
       <template v-for="m in messages" :key="m.id">

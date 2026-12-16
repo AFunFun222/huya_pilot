@@ -11,6 +11,7 @@ import DevModeDialog from './components/DevModeDialog.vue'
 import DocumentViewer from './components/DocumentViewer.vue'
 import GrillQuestionsDialog from './components/GrillQuestionsDialog.vue'
 import KnowledgeDialog from './components/KnowledgeDialog.vue'
+import OralRequirementDialog from './components/OralRequirementDialog.vue'
 import RecordViewer from './components/RecordViewer.vue'
 import ServicePicker from './components/ServicePicker.vue'
 import SettingsDialog from './components/SettingsDialog.vue'
@@ -38,6 +39,8 @@ const showRecord = ref(false)
 const showKnowledge = ref(false)
 const showSettings = ref(false)
 const showDev = ref(false)
+const showOral = ref(false)
+const oralBusy = ref(false)
 const confirmOpen = ref(false)
 const showPicker = ref(false)
 const grillOpen = ref(false)
@@ -102,6 +105,15 @@ const currentStep = computed(() => {
   if (!d) return null
   return d.steps.find((s) => s.step_no === d.requirement.current_step) || null
 })
+const pendingOral = computed(() => {
+  const d = detail.value
+  if (!d) return false
+  const step = d.steps.find((s) => s.step_no === 2)
+  if (step?.status !== 'waiting_human') return false
+  const idx = messages.value.map((m) => m.kind).lastIndexOf('oral')
+  if (idx < 0) return false
+  return !messages.value.slice(idx + 1).some((m) => m.role === 'user')
+})
 const recommendedDevMode = computed(() => {
   for (let i = messages.value.length - 1; i >= 0; i--) {
     const m = messages.value[i]
@@ -130,6 +142,7 @@ const showGateConfirm = computed(() => {
   const gate = pendingGate.value
   if (!gate) return false
   if (gate.step_no === 5 && (canAnswer.value || canFinishGrill.value)) return false
+  if (gate.step_no === 2 && pendingOral.value) return false
   return true
 })
 
@@ -274,6 +287,7 @@ async function selectRequirement(id: number) {
   showRecord.value = false
   showKnowledge.value = false
   showDev.value = false
+  showOral.value = false
   confirmOpen.value = false
   grillOpen.value = false
   grillRound.value = null
@@ -320,6 +334,21 @@ async function start() {
     await api.start(selectedId.value as number)
     await Promise.all([refreshDetail(), refreshList()])
   })
+}
+
+async function submitOral(content: string, skip: boolean) {
+  if (!selectedId.value) return
+  oralBusy.value = true
+  error.value = ''
+  try {
+    await api.submitOral(selectedId.value, content, skip)
+    showOral.value = false
+    await Promise.all([refreshDetail(), refreshMessages(), refreshList()])
+  } catch (e) {
+    error.value = e instanceof Error ? e.message : '提交口述需求失败'
+  } finally {
+    oralBusy.value = false
+  }
 }
 
 async function cancel() {
@@ -482,6 +511,10 @@ watch([latestGrill, canAnswer], () => {
   openGrill(message)
 })
 
+watch(pendingOral, (value) => {
+  if (value) showOral.value = true
+})
+
 async function confirm(step: number, decision: string, comment: string) {
   if (!selectedId.value) return
   await withAction(async () => {
@@ -596,6 +629,7 @@ onBeforeUnmount(closeStream)
             打开需求目录
           </button>
           <button class="btn ghost" @click="showPicker = true">服务</button>
+          <button v-if="pendingOral" class="btn primary" @click="showOral = true">补充口述需求</button>
           <button v-if="showGateConfirm" class="btn primary" @click="openGateConfirm">
             确认第 {{ pendingGate?.step_no }} 步
           </button>
@@ -733,6 +767,16 @@ onBeforeUnmount(closeStream)
       @close="confirmOpen = false"
       @confirm="confirmGate"
       @skip="skipPendingGate"
+    />
+
+    <OralRequirementDialog
+      v-if="showOral && detail"
+      :name="detail.requirement.name"
+      :initial="detail.requirement.description"
+      :busy="oralBusy"
+      :error="error"
+      @close="showOral = false"
+      @submit="submitOral"
     />
 
     <ServicePicker

@@ -321,6 +321,13 @@ pending → running → succeeded
 
 关卡呈现格式固定为三段：**做了什么 + 产物路径 + 需要你决定什么**。
 
+### 6.4 步骤完成通知
+
+- 每次步骤执行结束（等待确认 / 已完成 / 失败 / 跳过）都会异步推送企业微信 webhook 消息。
+- 内容：需求标题、分支、步骤编号与名称、状态、执行耗时、完成时间；失败时附错误原因。
+- 配置优先级：`config.yaml` 的 `notify_webhook` → 环境变量 `NOTIFY_WEBHOOK` → 本机 settings 的 `notify.webhook`（可通过 `PATCH /api/settings` 写入）。未配置时静默跳过。
+- 推送失败只记录日志，不影响流程状态。
+
 ---
 
 ## 7. 11 步流程定义
@@ -343,10 +350,11 @@ pending → running → succeeded
 
 ### Step 2 — 需求描述转 Markdown
 
-- 输入：创建需求时键入的需求描述、聊天中的补充说明。
-- 动作：由 claude 整理为结构化 md（背景、目标、范围、非目标、验收点、涉及服务）。
+- 前置：首次进入本步时暂停并弹出「补充口述需求」窗口。没有文档的需求直接输入口述内容；需求目录里已有文档时可跳过。提交后写入 `requirement.description` 并自动开始本步。
+- 输入：口述需求、需求目录中的文档（第 3 步解析）、聊天中的补充说明。
+- 动作：由 claude 整理为结构化 md（背景、目标、范围、非目标、验收点、涉及服务）。口述内容为空且未跳过时不会启动本步。
 - 产物：执行记录中的「2. 需求描述」章节（`<data_dir>/records/<slug>/执行记录.md`）。
-- 关卡：并入 G1（可与分支确认一起看）。
+- 关卡：并入 G1（可与分支确认一起看）；口述窗口是进入本步前的前置弹窗，不计入步骤状态流转。
 
 ### Step 3 — 多格式解析与需求整理
 
@@ -609,6 +617,7 @@ claude -p "<step prompt>" \
 | GET | `/requirements?group=active\|history\|archived` | 列表 |
 | GET | `/requirements/{id}` | 详情（含步骤与仓） |
 | POST | `/requirements/{id}/start` | 启动流水线 |
+| POST | `/requirements/{id}/oral` | 保存口述需求并启动第 2 步（body：{content, skip}） |
 | POST | `/requirements/{id}/cancel` | 终止 |
 | POST | `/requirements/{id}/delete` | 删除需求（body：{confirm_name}，需与需求名一致；执行中会先强制终止，再删除工作区目录） |
 | POST | `/requirements/{id}/reveal` | 在文件管理器中打开主服务下的需求目录 |
