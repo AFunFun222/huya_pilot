@@ -12,12 +12,36 @@ const emit = defineEmits<{
   (e: 'close'): void
 }>()
 
-const docs = ref<Doc[]>([])
+const docs = ref<DocEntry[]>([])
+const recordSections = ref<Record<string, string>>({})
 const selected = ref('')
 const html = ref('')
 const error = ref('')
 const maximized = ref(false)
 const preview = ref<HTMLElement | null>(null)
+
+interface DocEntry extends Doc {
+  displayName?: string
+}
+
+// 第 2/5/6/9/10/11 步的产出统一写入执行记录，这里按章节映射为文档条目。
+const recordDefs: Array<{ key: string; docType: string; label: string }> = [
+  { key: 'step2', docType: 'requirement', label: '需求描述' },
+  { key: 'step5', docType: 'qa', label: '问答记录' },
+  { key: 'step6', docType: 'radius', label: '最小修改半径评审' },
+  { key: 'step9', docType: 'other', label: '编码说明' },
+  { key: 'step10', docType: 'test', label: '测试报告' },
+  { key: 'step11draft', docType: 'release', label: '发布草案' },
+  { key: 'step11record', docType: 'release', label: '发布记录' },
+]
+
+function parseRecordSections(md: string): Record<string, string> {
+  const out: Record<string, string> = {}
+  const re = /<!-- record:([A-Za-z0-9_-]+) -->\n([\s\S]*?)<!-- \/record:\1 -->/g
+  let match: RegExpExecArray | null
+  while ((match = re.exec(md)) !== null) out[match[1]] = match[2].trim()
+  return out
+}
 
 const typeLabel: Record<string, string> = {
   analysis: '需求分析',
@@ -35,14 +59,26 @@ const typeLabel: Record<string, string> = {
 
 const priority: Record<string, number> = { analysis: 0, requirement: 1, parsed: 2 }
 
-const markdownDocs = computed(() => {
-  const unique = new Map<string, Doc>()
+const markdownDocs = computed<DocEntry[]>(() => {
+  const unique = new Map<string, DocEntry>()
   for (const d of docs.value) {
     if (!d.path.toLowerCase().endsWith('.md')) continue
-    const name = d.path.split('/').pop() || d.path
+    const name = (d.path.split('/').pop() || d.path).replace(/\.md$/i, '')
     const key = `${d.doc_type}|${name}`
     const prev = unique.get(key)
     if (!prev || d.created_at > prev.created_at) unique.set(key, d)
+  }
+  for (const def of recordDefs) {
+    if (!recordSections.value[def.key]) continue
+    unique.set(`${def.docType}|${def.label}`, {
+      id: 0,
+      requirement_id: props.requirementId,
+      doc_type: def.docType,
+      path: `record:${def.key}`,
+      source_files: '[]',
+      created_at: 0,
+      displayName: def.label,
+    })
   }
   return Array.from(unique.values()).sort(
     (a, b) => (priority[a.doc_type] ?? 9) - (priority[b.doc_type] ?? 9),
@@ -78,7 +114,8 @@ function toggleGroup(key: string) {
   openGroups[key] = openGroups[key] === false
 }
 
-function docName(d: Doc): string {
+function docName(d: DocEntry): string {
+  if (d.displayName) return d.displayName
   const name = d.path.split('/').pop() || d.path
   return name.replace(/\.md$/i, '')
 }
@@ -89,7 +126,12 @@ function docKind(d: Doc): string {
 
 onMounted(async () => {
   try {
-    docs.value = await api.documents(props.requirementId)
+    const [list, record] = await Promise.all([
+      api.documents(props.requirementId),
+      api.record(props.requirementId).catch(() => null),
+    ])
+    docs.value = list
+    if (record?.content) recordSections.value = parseRecordSections(record.content)
     const first = markdownDocs.value.find((d) => d.doc_type === 'analysis') || markdownDocs.value[0]
     if (first) {
       await select(first.path)
@@ -104,6 +146,12 @@ onMounted(async () => {
 async function select(path: string) {
   selected.value = path
   error.value = ''
+  if (path.startsWith('record:')) {
+    html.value = marked.parse(recordSections.value[path.slice('record:'.length)] || '', { async: false }) as string
+    await nextTick()
+    if (preview.value) preview.value.scrollTop = 0
+    return
+  }
   try {
     const res = await api.documentContent(props.requirementId, path)
     html.value = marked.parse(res.content || '', { async: false }) as string
