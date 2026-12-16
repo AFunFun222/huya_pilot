@@ -68,7 +68,7 @@ func StepNote(step int) string {
 	case constant.StepDeliver:
 		return "第 11 步由系统生成发布草案，并调用模型按本分支实际接口生成监控方案；没有可编辑的提示词。"
 	case constant.StepConfig:
-		return "保存后，下一次执行本步时生成 SQL/Apollo 配置文档；确认本步时选择监控方案 a/b，具体监控 Prompt 在第 11 步按本分支实际接口生成。"
+		return "保存后，下一次执行本步时按需生成 SQL/Apollo 配置文档（无变更不生成空文件）；确认本步时选择监控方案 a/b，具体监控 Prompt 在第 11 步按本分支实际接口生成。"
 	case constant.StepGrill:
 		return "{{grill_questions_hint}} 是结构化问答的格式约定，删除后问答卡片将无法解析。"
 	default:
@@ -123,11 +123,12 @@ var stepTemplates = map[int]string{
 任务：把 {{docs_dir}}/需求分析报告.md 拆分为多个可独立执行的子文档，放入 {{docs_dir}}/` + constant.DocSplitDirName + `/。
 每份子文档包含：范围、验收点、涉及文件、依赖关系、实现提示。输出编号文件名，如 01-目标与范围.md。`,
 	constant.StepConfig: defaultHeader + `
-任务：整理本次新增或变更的数据库与 Apollo 配置，按需输出：
-1. 若本次涉及表结构或数据迁移，输出 {{docs_dir}}/` + constant.DocConfigDirName + `/{{requirement_name}}.sql（不使用 NOT NULL，使用 DEFAULT；附索引检查结论）；没有数据库变更则跳过，不要生成空文件。
-2. 输出 {{docs_dir}}/` + constant.DocConfigDirName + `/{{requirement_name}}_apollo.yaml，写明本次新增/变更的 Apollo 配置项，注明默认值、作用域、回滚方式；即使没有新配置，也用它说明「本次无 Apollo 变更」以及需要人工确认的配置。
+任务：整理本次新增或变更的数据库与 Apollo 配置，按需输出，只生成真实存在变更的配置文件：
+1. 若本次涉及表结构或数据迁移，输出 {{docs_dir}}/` + constant.DocConfigDirName + `/{{requirement_name}}.sql（不使用 NOT NULL，使用 DEFAULT；附索引检查结论）。
+2. 若本次涉及 Apollo 配置新增或变更，输出 {{docs_dir}}/` + constant.DocConfigDirName + `/{{requirement_name}}_apollo.yaml，写明配置项、默认值、作用域、回滚方式。
+3. 没有某类变更就不生成对应的文件：无数据库变更不生成空的 .sql，无 Apollo 变更不生成空的 .yaml，也不要生成内容仅为「本次无变更」的占位文件；全部没有变更时不创建 config 目录，直接在本次回复中说明「本次无 SQL/Apollo/YAML 配置变更」。
 所有数据库变更必须合并到这一份 SQL 文件中，禁止创建多个 .sql 文件。
-不要生成 trpc_go.yaml。不要执行数据库变更或配置变更。`,
+不要生成 trpc_go.yaml 或其他空的配置文件。不要执行数据库变更或配置变更。`,
 	constant.StepCode: defaultHeader + `
 任务：按 {{dev_mode}} 模式完成代码开发。
 1. 先阅读 {{docs_dir}}/` + constant.DocConfigDirName + `/ 下的 SQL 与 Apollo 配置文档，确保代码与配置一致；
