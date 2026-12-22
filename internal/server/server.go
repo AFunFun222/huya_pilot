@@ -1,6 +1,7 @@
 package server
 
 import (
+	"context"
 	"encoding/json"
 	"fmt"
 	"log"
@@ -61,6 +62,7 @@ func (s *Server) routes() {
 	s.mux.HandleFunc("GET /api/requirements/{id}/document", s.readDocument)
 	s.mux.HandleFunc("GET /api/requirements/{id}/record", s.readRecord)
 	s.mux.HandleFunc("POST /api/requirements/{id}/reveal", s.revealRequirement)
+	s.mux.HandleFunc("POST /api/requirements/{id}/open-ide", s.openIDE)
 	s.mux.HandleFunc("POST /api/requirements/{id}/monitor/regenerate", s.regenerateMonitor)
 	s.mux.HandleFunc("GET /api/requirements/{id}/events", s.handleEvents)
 	s.mux.HandleFunc("GET /api/settings", s.getSettings)
@@ -392,6 +394,17 @@ func (s *Server) revealRequirement(w http.ResponseWriter, r *http.Request) {
 	handler.WriteOK(w, rsp)
 }
 
+func (s *Server) openIDE(w http.ResponseWriter, r *http.Request) {
+	req := &reqhandler.OpenIDEReq{ID: pathID(r)}
+	rsp := &reqhandler.OpenIDERsp{}
+	h := reqhandler.NewOpenIDE(req, rsp, s.deps)
+	if err := basics.HandlerRequest(r.Context(), h); err != nil {
+		handler.WriteError(w, err)
+		return
+	}
+	handler.WriteOK(w, rsp)
+}
+
 func (s *Server) regenerateMonitor(w http.ResponseWriter, r *http.Request) {
 	req := &reqhandler.MonitorReq{ID: pathID(r)}
 	rsp := &reqhandler.MonitorRsp{}
@@ -647,16 +660,7 @@ func (s *Server) handleEvents(w http.ResponseWriter, r *http.Request) {
 	}
 	subID, ch := s.deps.Hub.Subscribe(id)
 	defer s.deps.Hub.Unsubscribe(id, subID)
-	replay, err := s.deps.Store.ListEventsAfter(r.Context(), id, lastID, constant.SseReplayLimit)
-	if err == nil {
-		for _, ev := range replay {
-			if ev.ID <= lastID {
-				continue
-			}
-			writeSSE(w, ev)
-			lastID = ev.ID
-		}
-	}
+	lastID = s.replayEvents(r.Context(), w, id, lastID)
 	flusher.Flush()
 	ticker := time.NewTicker(constant.SseHeartbeatSeconds * time.Second)
 	defer ticker.Stop()
@@ -677,6 +681,36 @@ func (s *Server) handleEvents(w http.ResponseWriter, r *http.Request) {
 		case <-ticker.C:
 			fmt.Fprint(w, ": ping\n\n")
 			flusher.Flush()
+		}
+	}
+}
+
+func (s *Server) replayEvents(ctx context.Context, w http.ResponseWriter, reqID, lastID int64) int64 {
+	if lastID == 0 {
+		events, err := s.deps.Store.ListRecentEvents(ctx, reqID, constant.SseRecentLimit)
+		if err != nil {
+			return lastID
+		}
+		for _, ev := range events {
+			writeSSE(w, ev)
+			lastID = ev.ID
+		}
+		return lastID
+	}
+	for {
+		events, err := s.deps.Store.ListEventsAfter(ctx, reqID, lastID, constant.SseReplayLimit)
+		if err != nil || len(events) == 0 {
+			return lastID
+		}
+		for _, ev := range events {
+			if ev.ID <= lastID {
+				continue
+			}
+			writeSSE(w, ev)
+			lastID = ev.ID
+		}
+		if len(events) < constant.SseReplayLimit {
+			return lastID
 		}
 	}
 }

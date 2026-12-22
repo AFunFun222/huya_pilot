@@ -189,6 +189,32 @@ func (s *Store) ListEventsAfter(ctx context.Context, reqID int64, afterID int64,
 	return out, rows.Err()
 }
 
+// ListRecentEvents returns the latest limit events of a requirement in ascending order.
+func (s *Store) ListRecentEvents(ctx context.Context, reqID int64, limit int) ([]*model.StepEvent, error) {
+	rows, err := s.db.QueryContext(ctx,
+		`SELECT id,requirement_id,step_id,seq,type,payload_json,created_at FROM step_events WHERE requirement_id=? ORDER BY id DESC LIMIT ?`,
+		reqID, limit)
+	if err != nil {
+		return nil, errs.Newf(errs.CodeInternal, "查询执行事件失败: %v", err)
+	}
+	defer rows.Close()
+	out := make([]*model.StepEvent, 0, limit)
+	for rows.Next() {
+		ev := &model.StepEvent{}
+		if err := rows.Scan(&ev.ID, &ev.RequirementID, &ev.StepID, &ev.Seq, &ev.Type, &ev.PayloadJSON, &ev.CreatedAt); err != nil {
+			return nil, errs.Newf(errs.CodeInternal, "读取执行事件失败: %v", err)
+		}
+		out = append(out, ev)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	for i, j := 0, len(out)-1; i < j; i, j = i+1, j-1 {
+		out[i], out[j] = out[j], out[i]
+	}
+	return out, nil
+}
+
 func (s *Store) ListStepEvents(ctx context.Context, reqID, stepID int64, limit int) ([]*model.StepEvent, error) {
 	rows, err := s.db.QueryContext(ctx,
 		`SELECT id,requirement_id,step_id,seq,type,payload_json,created_at FROM step_events WHERE requirement_id=? AND step_id=? ORDER BY id DESC LIMIT ?`,

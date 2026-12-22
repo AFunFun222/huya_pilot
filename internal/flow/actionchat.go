@@ -39,10 +39,10 @@ func (e *Engine) runChat(ctx context.Context, reqID int64, userMessage string) {
 	e.cancels.Store(reqID, cancel)
 	defer e.cancels.Delete(reqID)
 	e.chats.Store(reqID, true)
-	defer e.chats.Delete(reqID)
 	e.publishEvent(ctx, reqID, 0, constant.EventChatStarted, map[string]any{"started_at": now(), "content": userMessage})
 	if err := guard.Install(req.WorkspacePath); err != nil {
 		msg := "初始化工作区失败：" + errs.MessageOf(err)
+		e.chats.Delete(reqID)
 		e.publishEvent(ctx, reqID, 0, constant.EventChatFailed, map[string]any{"error": msg})
 		e.addMessage(ctx, reqID, constant.RoleAssistant, constant.MsgKindText, msg, req.CurrentStep)
 		return
@@ -75,10 +75,12 @@ func (e *Engine) runChat(ctx context.Context, reqID int64, userMessage string) {
 	if err != nil {
 		if ctx.Err() != nil {
 			notifyCtx := context.Background()
+			e.chats.Delete(reqID)
 			e.publishEvent(notifyCtx, reqID, 0, constant.EventChatFailed, map[string]any{"error": "已停止"})
 			e.addMessage(notifyCtx, reqID, constant.RoleAssistant, constant.MsgKindText, "已停止执行。", req.CurrentStep)
 			return
 		}
+		e.chats.Delete(reqID)
 		e.publishEvent(ctx, reqID, 0, constant.EventChatFailed, map[string]any{"error": errs.MessageOf(err)})
 		e.addMessage(ctx, reqID, constant.RoleAssistant, constant.MsgKindText,
 			"执行失败："+errs.MessageOf(err), req.CurrentStep)
@@ -87,6 +89,7 @@ func (e *Engine) runChat(ctx context.Context, reqID int64, userMessage string) {
 	if res != nil && strings.TrimSpace(res.Text) != "" {
 		e.addMessage(ctx, reqID, constant.RoleAssistant, constant.MsgKindText, strings.TrimSpace(res.Text), req.CurrentStep)
 	}
+	e.chats.Delete(reqID)
 	e.publishEvent(ctx, reqID, 0, constant.EventChatFinished, map[string]any{"ok": true})
 }
 

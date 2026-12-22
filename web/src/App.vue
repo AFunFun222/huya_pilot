@@ -34,6 +34,8 @@ const acting = ref(false)
 const stoppingStep = ref(false)
 const showNew = ref(false)
 const showDelete = ref(false)
+const deleteTarget = ref<Requirement | null>(null)
+const viewMenu = ref<HTMLDetailsElement | null>(null)
 const showDocs = ref(false)
 const showRecord = ref(false)
 const showKnowledge = ref(false)
@@ -156,6 +158,10 @@ async function refreshDetail() {
   if (detail.value.chat_active) {
     chatActive.value = true
     if (!chatStartedAt.value) chatStartedAt.value = Math.floor(Date.now() / 1000)
+  } else if (chatActive.value) {
+    chatActive.value = false
+    chatLogs.value = []
+    stopping.value = false
   }
 }
 
@@ -187,6 +193,37 @@ function connect(id: number) {
   }
 }
 
+const CHAT_STALE_SECONDS = 2 * 3600
+const REFRESH_DEBOUNCE_MS = 150
+type RefreshKind = 'detail' | 'list' | 'messages'
+const pendingRefresh: Record<RefreshKind, boolean> = { detail: false, list: false, messages: false }
+let refreshTimer: number | undefined
+
+function scheduleRefresh(...kinds: RefreshKind[]) {
+  for (const kind of kinds) pendingRefresh[kind] = true
+  if (refreshTimer) return
+  refreshTimer = window.setTimeout(() => {
+    refreshTimer = undefined
+    const run = { ...pendingRefresh }
+    pendingRefresh.detail = false
+    pendingRefresh.list = false
+    pendingRefresh.messages = false
+    if (run.messages) void refreshMessages()
+    if (run.detail) void refreshDetail()
+    if (run.list) void refreshList()
+  }, REFRESH_DEBOUNCE_MS)
+}
+
+function resetScheduledRefresh() {
+  if (refreshTimer) {
+    window.clearTimeout(refreshTimer)
+    refreshTimer = undefined
+  }
+  pendingRefresh.detail = false
+  pendingRefresh.list = false
+  pendingRefresh.messages = false
+}
+
 function onEvent(ev: StreamEvent) {
   events.value.push(ev)
   if (events.value.length > 1200) {
@@ -194,12 +231,14 @@ function onEvent(ev: StreamEvent) {
   }
   switch (ev.type) {
     case 'message.created':
-      void refreshMessages()
+      scheduleRefresh('messages')
       break
     case 'chat.started': {
       const p = ev.payload as Record<string, unknown> | null
+      const startedAt = Number(p?.started_at) || Math.floor(Date.now() / 1000)
+      if (Math.floor(Date.now() / 1000) - startedAt > CHAT_STALE_SECONDS) break
       chatActive.value = true
-      chatStartedAt.value = Number(p?.started_at) || Math.floor(Date.now() / 1000)
+      chatStartedAt.value = startedAt
       chatLogs.value = []
       break
     }
@@ -211,8 +250,7 @@ function onEvent(ev: StreamEvent) {
       chatActive.value = false
       stopping.value = false
       chatLogs.value = []
-      void refreshMessages()
-      void refreshDetail()
+      scheduleRefresh('messages', 'detail')
       break
     case 'requirement.updated':
     case 'step.started':
@@ -220,8 +258,7 @@ function onEvent(ev: StreamEvent) {
     case 'step.finished':
     case 'step.failed':
     case 'artifact.created':
-      void refreshDetail()
-      void refreshList()
+      scheduleRefresh('detail', 'list')
       break
     default:
       break
@@ -283,6 +320,7 @@ async function selectRequirement(id: number) {
   drawerOpen.value = false
   showPicker.value = false
   showDelete.value = false
+  deleteTarget.value = null
   showDocs.value = false
   showRecord.value = false
   showKnowledge.value = false
@@ -298,6 +336,7 @@ async function selectRequirement(id: number) {
   stopping.value = false
   events.value = []
   error.value = ''
+  resetScheduledRefresh()
   connect(id)
   try {
     await Promise.all([refreshDetail(), refreshMessages(), refreshList()])
@@ -360,27 +399,58 @@ async function cancel() {
   })
 }
 
-function openDelete() {
+function openServices() {
+  if (!detail.value) return
+  showPicker.value = true
+}
+
+function requestDelete(r: Requirement) {
   error.value = ''
+  deleteTarget.value = r
   showDelete.value = true
 }
 
 async function deleteRequirement(confirmName: string) {
-  if (!selectedId.value) return
-  const id = selectedId.value
+  const target = deleteTarget.value
+  if (!target) return
   await withAction(async () => {
-    const res = await api.deleteRequirement(id, confirmName)
+    const res = await api.deleteRequirement(target.id, confirmName)
     showDelete.value = false
-    closeStream()
-    selectedId.value = null
-    detail.value = null
-    messages.value = []
-    events.value = []
+    deleteTarget.value = null
+    if (selectedId.value === target.id) {
+      closeStream()
+      selectedId.value = null
+      detail.value = null
+      messages.value = []
+      events.value = []
+    }
     await refreshList()
-    const next = active.value[0] || history.value[0]
-    if (next) await selectRequirement(next.id)
+    if (!selectedId.value) {
+      const next = active.value[0] || history.value[0]
+      if (next) await selectRequirement(next.id)
+    }
     if (res.warning) error.value = res.warning
   })
+}
+
+function closeViewMenu() {
+  if (viewMenu.value) viewMenu.value.open = false
+}
+
+function openDocs() {
+  showDocs.value = true
+  closeViewMenu()
+}
+
+function openRecord() {
+  showRecord.value = true
+  closeViewMenu()
+}
+
+function openCurrentDetail() {
+  if (!detail.value) return
+  openDrawer(detail.value.requirement.current_step)
+  closeViewMenu()
 }
 
 async function send(text: string) {
@@ -557,6 +627,13 @@ async function revealDocs() {
   })
 }
 
+async function openInGoLand() {
+  if (!selectedId.value) return
+  await withAction(async () => {
+    await api.openInIDE(selectedId.value as number)
+  })
+}
+
 function mergeEvents(list: StreamEvent[]) {
   const map = new Map<number, StreamEvent>()
   for (const ev of events.value) map.set(ev.id, ev)
@@ -586,7 +663,10 @@ onMounted(async () => {
   }
 })
 
-onBeforeUnmount(closeStream)
+onBeforeUnmount(() => {
+  resetScheduledRefresh()
+  closeStream()
+})
 </script>
 
 <template>
@@ -601,6 +681,8 @@ onBeforeUnmount(closeStream)
       @create="showNew = true"
       @knowledge="showKnowledge = true"
       @settings="showSettings = true"
+      @services="openServices"
+      @delete="requestDelete"
     />
 
     <main v-if="detail" class="main">
@@ -628,16 +710,29 @@ onBeforeUnmount(closeStream)
           >
             打开需求目录
           </button>
-          <button class="btn ghost" @click="showPicker = true">服务</button>
+          <button
+            v-if="detail.requirement.workspace_path"
+            class="btn ghost"
+            :disabled="acting"
+            title="用 GoLand 打开本次项目的工作区目录"
+            @click="openInGoLand"
+          >
+            GoLand 打开
+          </button>
+          <details ref="viewMenu" class="menu">
+            <summary class="btn ghost">查看 ▾</summary>
+            <div class="menu-panel">
+              <button class="menu-item" @click="openDocs">文档</button>
+              <button class="menu-item" @click="openRecord">执行记录</button>
+              <button class="menu-item" @click="openCurrentDetail">执行详情</button>
+            </div>
+          </details>
           <button v-if="pendingOral" class="btn primary" @click="showOral = true">补充口述需求</button>
           <button v-if="showGateConfirm" class="btn primary" @click="openGateConfirm">
             确认第 {{ pendingGate?.step_no }} 步
           </button>
           <button v-if="canAnswer" class="btn primary" @click="openGrill()">回答问题</button>
           <button v-else-if="canFinishGrill" class="btn primary" @click="openDevMode">结束问答</button>
-          <button class="btn ghost" @click="showDocs = true">文档</button>
-          <button class="btn ghost" @click="showRecord = true">执行记录</button>
-          <button class="btn" @click="openDrawer(detail.requirement.current_step)">执行详情</button>
           <button class="btn primary" :disabled="acting || !canStart" @click="start">{{ startLabel }}</button>
           <button
             v-if="currentStep?.status === 'running'"
@@ -654,14 +749,6 @@ onBeforeUnmount(closeStream)
             @click="cancel"
           >
             终止
-          </button>
-          <button
-            class="btn danger"
-            :disabled="acting"
-            title="删除需求及其工作区，执行中会先强制终止流程"
-            @click="openDelete"
-          >
-            删除
           </button>
         </div>
       </header>
@@ -710,10 +797,10 @@ onBeforeUnmount(closeStream)
     />
 
     <DeleteRequirementDialog
-      v-if="showDelete && detail"
-      :name="detail.requirement.name"
-      :branch="detail.requirement.branch_name"
-      :workspace="detail.requirement.workspace_path"
+      v-if="showDelete && deleteTarget"
+      :name="deleteTarget.name"
+      :branch="deleteTarget.branch_name"
+      :workspace="deleteTarget.workspace_path"
       :busy="acting"
       :error="error"
       @close="showDelete = false"

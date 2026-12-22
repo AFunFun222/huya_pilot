@@ -342,7 +342,7 @@ pending → running → succeeded
   3. **新克隆的仓库默认在 master**，直接 `git checkout -b <branch>`。
   4. 若仓库已存在：先 `git checkout master && git pull origin master`，再 `git checkout -b <branch>`；存在未提交变更则中止该仓并提示，不自动 stash。
   5. 记录 `base_commit`。
-  6. 在主服务（第一个输入的服务）仓库下创建 `docs/<需求名>/`，供人工放入原始需求文档；页面右上角「打开需求目录」可在 Finder 中直接打开该目录。
+  6. 在主服务（第一个输入的服务）仓库下创建 `docs/<需求名>/`，供人工放入原始需求文档；页面右上角「打开需求目录」可在 Finder 中直接打开该目录，「GoLand 打开」则用本机 GoLand 打开 `<code_dir>/<branch>/` 工作区目录（可通过 `ide_command` 配置启动命令）。
 - 分支规则：新功能 `feature/zjx_<slug>`；修复 `fix/zjx_<slug>`。`zjx` 为可配置前缀（默认 `zjx`），`slug` 由需求名生成（英文下划线分隔，可手改）。
 - 产物：`requirement_repos` 记录、`docs/requirement1/分支信息.md`（可选）、主服务仓 `docs/<需求名>/`。
 - 关卡：G1。
@@ -543,7 +543,7 @@ claude -p "<step prompt>" \
    - 配置的 GitLab API（`gitlab_api_url` + `GITLAB_TOKEN` 环境变量或 `gitlab_token`）；
    - `service_search_groups` 逐个 `git ls-remote` 探测。
    全部失败则报错并提示手动填写。
-4. 「服务」按钮仍保留候选推荐：关键词/别名匹配、已选仓库依赖、历史共现，每条附证据，用于补充漏配。
+4. 左侧边栏的「服务」按钮仍保留候选推荐：关键词/别名匹配、已选仓库依赖、历史共现，每条附证据，用于补充漏配。
 
 一期不依赖内部服务清单 API；若后续提供，可作为第四类证据接入。
 

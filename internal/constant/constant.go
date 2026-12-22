@@ -130,6 +130,7 @@ const (
 
 	SseHeartbeatSeconds = 15
 	SseReplayLimit      = 1000
+	SseRecentLimit      = 200
 	HubBufferSize       = 1024
 	EventLogLimit       = 2000
 	MessageListLimit    = 1000

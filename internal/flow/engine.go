@@ -726,7 +726,6 @@ func (e *Engine) continueGrill(ctx context.Context, reqID int64, userMessage str
 		return
 	}
 	e.chats.Store(reqID, true)
-	defer e.chats.Delete(reqID)
 	e.publishEvent(ctx, reqID, 0, constant.EventChatStarted, map[string]any{"started_at": now(), "content": userMessage})
 	st.Status = constant.StepStatusRunning
 	_ = e.store.UpdateStep(ctx, st)
@@ -754,12 +753,14 @@ func (e *Engine) continueGrill(ctx context.Context, reqID int64, userMessage str
 	if err != nil {
 		if ctx.Err() != nil {
 			notifyCtx := context.Background()
+			e.chats.Delete(reqID)
 			e.publishEvent(notifyCtx, reqID, 0, constant.EventChatFailed, map[string]any{"error": "已停止"})
 			st.Status = constant.StepStatusWaitingHuman
 			_ = e.store.UpdateStep(notifyCtx, st)
 			e.addMessage(notifyCtx, reqID, constant.RoleAssistant, constant.MsgKindText, "已停止回答。", st.StepNo)
 			return
 		}
+		e.chats.Delete(reqID)
 		e.publishEvent(ctx, reqID, 0, constant.EventChatFailed, map[string]any{"error": errs.MessageOf(err)})
 		st.Status = constant.StepStatusWaitingHuman
 		_ = e.store.UpdateStep(ctx, st)
@@ -787,9 +788,11 @@ func (e *Engine) continueGrill(ctx context.Context, reqID int64, userMessage str
 		}
 	}
 	if advanced {
+		e.chats.Delete(reqID)
 		e.publishEvent(ctx, reqID, 0, constant.EventChatFinished, map[string]any{"ok": true})
 		return
 	}
+	e.chats.Delete(reqID)
 	e.publishEvent(ctx, reqID, 0, constant.EventChatFinished, map[string]any{"ok": true})
 	st.Status = constant.StepStatusWaitingHuman
 	_ = e.store.UpdateStep(ctx, st)

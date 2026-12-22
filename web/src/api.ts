@@ -132,6 +132,9 @@ export const api = {
   revealDocs(id: number): Promise<{ path: string }> {
     return request<{ path: string }>(`/requirements/${id}/reveal`, { method: 'POST' })
   },
+  openInIDE(id: number): Promise<{ path: string; command: string }> {
+    return request<{ path: string; command: string }>(`/requirements/${id}/open-ide`, { method: 'POST' })
+  },
   artifacts(id: number): Promise<{ artifacts: Artifact[]; documents: Doc[] }> {
     return request<{ artifacts: Artifact[]; documents: Doc[] }>(`/requirements/${id}/artifacts`)
   },

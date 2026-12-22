@@ -24,6 +24,7 @@ type Config struct {
 	DataDir              string            `yaml:"data_dir" json:"data_dir"`
 	CodeDir              string            `yaml:"code_dir" json:"code_dir"`
 	ClaudeBin            string            `yaml:"claude_bin" json:"claude_bin"`
+	IDECommand           string            `yaml:"ide_command" json:"ide_command"`
 	BranchPrefix         string            `yaml:"branch_prefix" json:"branch_prefix"`
 	Concurrency          int               `yaml:"concurrency" json:"concurrency"`
 	StepTimeoutMinutes   int               `yaml:"step_timeout_minutes" json:"step_timeout_minutes"`

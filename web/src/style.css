@@ -124,6 +124,43 @@ button {
   border-color: var(--border);
 }
 
+.req-row {
+  position: relative;
+  overflow: hidden;
+  border-radius: 10px;
+}
+
+.req-row .req-card {
+  position: relative;
+  z-index: 1;
+  background: var(--bg);
+  transition: transform 0.18s ease, background 0.12s ease;
+}
+
+.req-row .req-card:hover {
+  background: var(--bg-soft);
+}
+
+.req-row .req-card.active {
+  background: var(--bg-sunk);
+}
+
+.req-row.swiped .req-card {
+  transform: translateX(-72px);
+}
+
+.req-delete {
+  position: absolute;
+  top: 0;
+  right: 0;
+  bottom: 0;
+  width: 72px;
+  border: none;
+  background: var(--danger);
+  color: #fff;
+  font-size: 12px;
+}
+
 .req-name {
   font-size: 13px;
   font-weight: 500;
@@ -266,6 +303,49 @@ button {
   display: flex;
   gap: 8px;
   flex: 0 0 auto;
+}
+
+.menu {
+  position: relative;
+}
+
+.menu > summary {
+  list-style: none;
+  cursor: pointer;
+}
+
+.menu > summary::-webkit-details-marker {
+  display: none;
+}
+
+.menu-panel {
+  position: absolute;
+  right: 0;
+  top: calc(100% + 6px);
+  z-index: 40;
+  min-width: 132px;
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  padding: 4px;
+  background: var(--bg);
+  border: 1px solid var(--border);
+  border-radius: 10px;
+  box-shadow: 0 10px 24px rgba(0, 0, 0, 0.12);
+}
+
+.menu-item {
+  padding: 8px 10px;
+  border: none;
+  border-radius: 8px;
+  background: transparent;
+  color: var(--text);
+  font-size: 12px;
+  text-align: left;
+}
+
+.menu-item:hover {
+  background: var(--bg-soft);
 }
 
 .stepbar {
