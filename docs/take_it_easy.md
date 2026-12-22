@@ -344,7 +344,7 @@ pending → running → succeeded
   5. 记录 `base_commit`。
   6. 在主服务（第一个输入的服务）仓库下创建 `docs/<需求名>/`，供人工放入原始需求文档；页面右上角「打开需求目录」可在 Finder 中直接打开该目录，「GoLand 打开」则用本机 GoLand 打开 `<code_dir>/<branch>/` 工作区目录（可通过 `ide_command` 配置启动命令）。
 - 分支规则：新功能 `feature/zjx_<slug>`；修复 `fix/zjx_<slug>`。`zjx` 为可配置前缀（默认 `zjx`），`slug` 由需求名生成（英文下划线分隔，可手改）。
-- 产物：`requirement_repos` 记录、`docs/requirement1/分支信息.md`（可选）、主服务仓 `docs/<需求名>/`。
+- 产物：`requirement_repos` 记录、主服务仓 `docs/<需求名>/`。
 - 关卡：G1。
 
 ### Step 2 — 需求描述转 Markdown
