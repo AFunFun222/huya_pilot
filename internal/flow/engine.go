@@ -572,6 +572,9 @@ func (e *Engine) executeStepLocked(ctx context.Context, req *model.Requirement, 
 	default:
 		gate, err = e.runClaudeStep(ctx, req, st, clean)
 	}
+	if err == nil && st.StepNo == constant.StepSplit {
+		err = e.commitDocs(ctx, req, st)
+	}
 	if err != nil {
 		msg := errs.MessageOf(err)
 		if ctx.Err() != nil {
